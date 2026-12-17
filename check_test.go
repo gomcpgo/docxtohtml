@@ -13,23 +13,28 @@ import (
 // The elements, attributes and properties that the HTML may have. A name that
 // is not here has to be added on purpose.
 var (
-	elements   = strings.Fields("html head meta title style body p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br")
-	blocks     = strings.Fields("p h1 h2 h3 h4 h5 h6 div")
+	elements   = strings.Fields("html head meta title style body p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol li input hr")
+	blocks     = strings.Fields("p h1 h2 h3 h4 h5 h6 div ul ol hr")
 	attributes = strings.Fields(`lang dir charset name content id class style href data-part data-word-margin-top
 		data-word-margin-bottom data-word-contextual-spacing data-word-line-height data-word-widow-control
-		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline`)
+		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline
+		start type data-continue data-no-number checked`)
 	properties = strings.Fields(`font-family font-size font-weight font-style font-variant text-transform color
 		letter-spacing text-decoration background-color text-align margin-top margin-bottom margin-inline-start
 		margin-inline-end text-indent line-height border border-top border-bottom border-inline-start
 		border-inline-end padding padding-top padding-bottom padding-inline-start padding-inline-end break-before
 		break-after break-inside --name --word-based-on --word-margin-top --word-margin-bottom
 		--word-contextual-spacing --word-line-height --word-widow-control --word-border-between --word-tabs
-		--word-outline-level`)
+		--word-outline-level --number`)
+	// Those of the rules for lists and numbers.
+	listProperties = append(strings.Fields(`--levels list-style list-style-type margin counter-reset counter-increment counter-set
+		content position inset-inline-start`), properties...)
 
 	ruleLine = regexp.MustCompile(`^((?:[.]?[a-z][a-z0-9-]*)(?:, h[1-6])*) \{ (.+) \}$`)
+	listLine = regexp.MustCompile(`^([a-z][a-z0-9.:()="\[\], >-]*|\.[a-z0-9-]+(?:::before)?) \{ (.+) \}$`)
 	// A value has plain words, numbers, colours, and strings in which
 	// everything that could end them is an escape.
-	cssValue = regexp.MustCompile(`^(?:[a-zA-Z0-9#., +-]|"(?:[^"\\<>;{}]|\\[0-9a-f]+ )*"|'(?:[^'\\<>;{}]|\\[0-9a-f]+ )*')+$`)
+	cssValue = regexp.MustCompile(`^(?:[a-zA-Z0-9#., +-]|counter\([a-z0-9-]+(?:, [a-z-]+)?\)|"(?:[^"\\<>;{}]|\\[0-9a-f]+ )*"|'(?:[^'\\<>;{}]|\\[0-9a-f]+ )*')+$`)
 )
 
 // verify checks that a file has only what it may have, that its elements are
@@ -40,8 +45,9 @@ func verify(html string) error {
 		return errors.New("no doctype")
 	}
 	d := xml.NewDecoder(strings.NewReader(html[len(start):]))
-	d.Strict, d.AutoClose, d.Entity = false, []string{"meta", "br"}, map[string]string{"nbsp": "\u00A0", "emsp": "\u2003", "shy": "\u00AD"}
+	d.Strict, d.AutoClose, d.Entity = false, []string{"meta", "br", "input", "hr"}, map[string]string{"nbsp": "\u00A0", "emsp": "\u2003", "shy": "\u00AD"}
 	ids, classes, rules := map[string]bool{}, map[string]bool{}, map[string]bool{"page-break": true}
+	part := ""
 	var open, targets []string
 	for {
 		tok, err := d.Token()
@@ -57,10 +63,17 @@ func verify(html string) error {
 			if !slices.Contains(elements, name) {
 				return fmt.Errorf("element %s", name)
 			}
-			if slices.Contains(blocks, name) && (len(open) == 0 || open[len(open)-1] != "body") {
+			parent := ""
+			if len(open) > 0 {
+				parent = open[len(open)-1]
+			}
+			if slices.Contains(blocks, name) && parent != "body" && (parent != "li" || name == "div" || name == "hr") {
 				return fmt.Errorf("%s inside %v", name, open)
 			}
-			if name != "span" && slices.Contains(open, name) {
+			if (name == "li") != (parent == "ul" || parent == "ol") {
+				return fmt.Errorf("%s inside %v", name, open)
+			}
+			if !slices.Contains([]string{"span", "ul", "ol", "li"}, name) && slices.Contains(open, name) {
 				return fmt.Errorf("%s inside itself: %v", name, open)
 			}
 			open = append(open, name)
@@ -79,8 +92,10 @@ func verify(html string) error {
 					classes[a.Value] = true
 				case "href":
 					targets = append(targets, a.Value)
+				case "data-part":
+					part = a.Value
 				case "style":
-					if err := declarations(a.Value); err != nil {
+					if err := declarations(a.Value, properties); err != nil {
 						return err
 					}
 				}
@@ -93,12 +108,19 @@ func verify(html string) error {
 		case xml.CharData:
 			if n := len(open); n > 0 && open[n-1] == "style" {
 				for _, line := range strings.Split(strings.TrimSpace(string(t)), "\n") {
-					m := ruleLine.FindStringSubmatch(line)
+					m, allowed := ruleLine.FindStringSubmatch(line), properties
+					if part == "lists" {
+						m, allowed = listLine.FindStringSubmatch(line), listProperties
+					} else if strings.HasPrefix(line, "hr {") {
+						allowed = append(allowed, "margin")
+					}
 					if m == nil {
 						return fmt.Errorf("rule %s", line)
 					}
-					rules[strings.TrimPrefix(m[1], ".")] = true
-					if err := declarations(m[2]); err != nil {
+					for _, c := range regexp.MustCompile(`\.([a-z0-9-]+)`).FindAllStringSubmatch(m[1], -1) {
+						rules[c[1]] = true
+					}
+					if err := declarations(m[2], allowed); err != nil {
 						return fmt.Errorf("%w in %s", err, line)
 					}
 				}
@@ -130,11 +152,11 @@ func verify(html string) error {
 	return nil
 }
 
-func declarations(s string) error {
+func declarations(s string, allowed []string) error {
 	seen := map[string]bool{}
 	for _, d := range strings.Split(s, "; ") {
 		name, value, ok := strings.Cut(d, ": ")
-		if !ok || !slices.Contains(properties, name) || seen[name] {
+		if !ok || !slices.Contains(allowed, name) || seen[name] {
 			return fmt.Errorf("declaration %q", d)
 		}
 		seen[name] = true

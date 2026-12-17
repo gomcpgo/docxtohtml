@@ -2,6 +2,7 @@ package wml
 
 import (
 	"encoding/xml"
+	"strconv"
 	"strings"
 
 	"github.com/gomcpgo/docxtohtml/internal/xmlstream"
@@ -15,6 +16,8 @@ type Style struct {
 	Run            RunProps
 
 	merged bool // Para and Run hold what the styles it is based on say too
+	// plain is the indents without those of the list that the style is in.
+	plain [2]Opt
 }
 
 // Styles is the style sheet of a document.
@@ -27,11 +30,17 @@ type Styles struct {
 	byID map[string]*Style
 	run  RunProps // the document defaults
 	para ParaProps
+
+	numbering *Numbering
 }
+
+// SetNumbering gives the styles the lists that some of them belong to. It
+// has to come before anything is asked of them.
+func (s *Styles) SetNumbering(n *Numbering) { s.numbering = n }
 
 // NewStyles returns the style sheet of a document that has none.
 func NewStyles() *Styles {
-	return &Styles{byID: map[string]*Style{}, Normal: &Style{Name: "Normal", Type: "paragraph"}}
+	return &Styles{byID: map[string]*Style{}, numbering: NoNumbering(), Normal: &Style{Name: "Normal", Type: "paragraph"}}
 }
 
 // ReadStyles reads the styles part. On an error it returns the styles read
@@ -64,13 +73,15 @@ func ReadStyles(x *xmlstream.Reader) (*Styles, error) {
 			if st.Type == "" {
 				st.Type = "paragraph"
 			}
-			if st.Type != "paragraph" && st.Type != "character" {
+			if st.Type != "paragraph" && st.Type != "character" && st.Type != "numbering" {
 				return x.Skip()
 			}
 			err := readStyle(x, st)
 			if _, dup := s.byID[st.ID]; !dup {
 				s.byID[st.ID] = st
-				s.Order = append(s.Order, st)
+				if st.Type != "numbering" {
+					s.Order = append(s.Order, st)
+				}
 				if st.Type == "paragraph" && !found && onOff(el, "default", Off) == On {
 					s.Normal, found = st, true
 				}
@@ -136,10 +147,77 @@ func (s *Styles) merge(st *Style) {
 		}
 	}
 	st.merged = true
+	// The indents of a list come after those of the style that puts its
+	// paragraphs in the list, and before those of the styles it is based on.
+	own := st.Para
+	st.plain = [2]Opt{own.IndStart, own.FirstLine}
+	num := s.NumPr(st.ID)
+	if own.Num.HasID || own.Num.HasLevel {
+		st.Para.indent(s.numbering.Level(num, s))
+	}
 	for _, base := range chain[1:] {
-		st.Para.inherit(&base.Para)
+		if !base.merged && (base.Para.Num.HasID || base.Para.Num.HasLevel) {
+			para := base.Para
+			para.indent(s.numbering.Level(s.NumPr(base.ID), s))
+			st.Para.inherit(&para)
+			pick(&st.plain[0], base.Para.IndStart)
+			pick(&st.plain[1], base.Para.FirstLine)
+		} else {
+			st.Para.inherit(&base.Para)
+			if base.merged {
+				pick(&st.plain[0], base.plain[0])
+				pick(&st.plain[1], base.plain[1])
+			} else {
+				pick(&st.plain[0], base.Para.IndStart)
+				pick(&st.plain[1], base.Para.FirstLine)
+			}
+		}
 		st.Run.inherit(&base.Run)
 	}
+}
+
+// NumPr returns the numbering a style gives its paragraphs: the nearest
+// numbering instance and level stated along its chain of w:basedOn.
+func (s *Styles) NumPr(id string) NumPr {
+	var n NumPr
+	st := s.byID[id]
+	for i := 0; st != nil && i < maxChain && (!n.HasID || !n.HasLevel); i++ {
+		if p := st.Para.Num; !n.HasID && p.HasID {
+			n.ID, n.HasID = p.ID, true
+		}
+		if p := st.Para.Num; !n.HasLevel && p.HasLevel {
+			n.Level, n.HasLevel = p.Level, true
+		}
+		st = s.Base(st)
+	}
+	return n
+}
+
+// Numbering returns the numbering of a paragraph, from its own properties or
+// else from its style, and whether it is that of the style.
+func (s *Styles) Numbering(p *ParaProps) (n NumPr, fromStyle bool) {
+	style := s.NumPr(s.Paragraph(p.Style).ID)
+	n = p.Num
+	if !n.HasID {
+		n.ID, n.HasID = style.ID, style.HasID
+		if !n.HasLevel {
+			n.Level, n.HasLevel = style.Level, style.HasLevel
+		}
+	}
+	return n, n.ID == style.ID && n.Level == style.Level
+}
+
+// Derive returns a new style that looks like st, for paragraphs of which
+// something else is true that only a style can say.
+func (s *Styles) Derive(st *Style, name string) *Style {
+	out := *st
+	out.Name, out.BasedOn = name, st.ID
+	for i := 1; s.byID[out.ID] != nil || out.ID == ""; i++ {
+		out.ID = st.ID + "-" + strconv.Itoa(i)
+	}
+	s.byID[out.ID] = &out
+	s.Order = append(s.Order, &out)
+	return &out
 }
 
 // Base returns the style that a style is based on, or nil.
@@ -174,7 +252,15 @@ func (s *Styles) Character(id string) *Style {
 // ResolvePara works out the properties of a paragraph from its own, its
 // style's and the document defaults.
 func (s *Styles) ResolvePara(p ParaProps) ParaProps {
-	p.inherit(&s.Paragraph(p.Style).Para)
+	st := s.Paragraph(p.Style)
+	base := st.Para
+	switch num, fromStyle := s.Numbering(&p); {
+	case num.HasID && num.ID == 0:
+		base.IndStart, base.FirstLine = st.plain[0], st.plain[1]
+	case !fromStyle:
+		p.indent(s.numbering.Level(num, s))
+	}
+	p.inherit(&base)
 	p.inherit(&s.para)
 	return p
 }
@@ -214,4 +300,10 @@ func (s *Styles) ResolveRun(para *Style, run RunProps) RunProps {
 	out.inherit(&para.Run)
 	out.inherit(&s.run)
 	return out
+}
+
+// SetIndent gives a style other indents.
+func (st *Style) SetIndent(start, firstLine int) {
+	st.Para.IndStart, st.Para.FirstLine = Opt{start, true}, Opt{firstLine, true}
+	st.plain = [2]Opt{st.Para.IndStart, st.Para.FirstLine}
 }

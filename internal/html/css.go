@@ -53,6 +53,7 @@ const (
 	wordOutline
 	wordBasedOn
 	styleName
+	styleNumber
 	nProps
 )
 
@@ -103,6 +104,7 @@ var propInfo = [nProps]struct{ name, none string }{
 	wordOutline:      {"--word-outline-level", "none"},
 	wordBasedOn:      {"--word-based-on", "none"},
 	styleName:        {"--name", "none"},
+	styleNumber:      {"--number", "none"},
 }
 
 // look is a set of values by property. "" is the value that means the same as
@@ -227,6 +229,27 @@ func cssString(s string) string {
 	}
 	sb.WriteByte('"')
 	return sb.String()
+}
+
+// labelString writes the text of a number as a CSS string, in which signs that
+// are common there stay readable. A "(" after a letter could begin something
+// that is not a string to a careless reader, and stays an escape.
+func labelString(s string) string {
+	s = strings.NewReplacer(`\25 `, "%", `\29 `, ")", `\5b `, "[", `\5d `, "]", `\3a `, ":").Replace(cssString(s))
+	var sb strings.Builder
+	for {
+		i := strings.Index(s, `\28 `)
+		if i < 0 {
+			return sb.String() + s
+		}
+		sb.WriteString(s[:i])
+		if c := s[i-1]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c > 0x7F {
+			sb.WriteString(`\28 `)
+		} else {
+			sb.WriteByte('(')
+		}
+		s = s[i+4:]
+	}
 }
 
 func color(hex string) string {

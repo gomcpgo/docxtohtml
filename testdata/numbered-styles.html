@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="docxtohtml">
+<meta name="dialect" content="1">
+<title></title>
+<style data-part="styles">
+p, h1, h2, h3, h4, h5, h6 { font-family: Calibri, Carlito, sans-serif; font-size: 11pt; margin-top: 0; margin-bottom: 8pt; line-height: 1.317 }
+h1 { font-size: 16pt; margin-inline-start: 28.35pt; break-after: avoid; --number: "%1." decimal }
+h2 { font-size: 13pt; break-after: avoid; --word-based-on: "heading 1"; --number: "%1.%2" decimal }
+.normal-level-3 { margin-inline-start: 56.7pt; --number: "%1.%2.%3" decimal }
+.heading-1-without-number { font-size: 16pt; font-weight: bold; margin-inline-start: 0; break-after: avoid; --word-based-on: "heading 1"; --number: none }
+</style>
+<style data-part="lists">
+body { counter-reset: number-1 number-2 number-3 }
+h1 { counter-increment: number-1; counter-set: number-2 number-3; position: relative }
+h1::before { position: absolute; inset-inline-start: -28.35pt; text-indent: 0; content: counter(number-1) "." }
+h2 { counter-increment: number-2; counter-set: number-3 }
+h2::before { content: counter(number-1) "." counter(number-2) " " }
+.normal-level-3 { counter-increment: number-3; counter-set: none; position: relative }
+.normal-level-3::before { position: absolute; inset-inline-start: -42.5pt; text-indent: 0; content: counter(number-1) "." counter(number-2) "." counter(number-3) }
+.heading-1-without-number { counter-increment: none; counter-set: none }
+.heading-1-without-number::before { content: none }
+</style>
+</head>
+<body>
+<h1>Scope</h1>
+<h2>Who</h2>
+<p class="normal-level-3">A paragraph numbered by hand</p>
+<p class="normal-level-3">And another</p>
+<p>Not numbered.</p>
+<h1 class="heading-1-without-number">A heading without a number</h1>
+<h1>Terms</h1>
+<p style="margin-inline-start: 56.7pt; text-indent: -42.5pt">2.1.1&emsp;No heading of level two above</p>
+</body>
+</html>
+# number: numbers that CSS cannot count were written as text

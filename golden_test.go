@@ -2,6 +2,7 @@ package docxtohtml_test
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,6 +50,11 @@ func boxOf(space string) string {
 		s += `<w:` + side + ` w:val="single" w:sz="8" w:space="` + space + `" w:color="FF0000"/>`
 	}
 	return `<w:pBdr>` + s + `</w:pBdr>`
+}
+
+// item is a paragraph of a list that has a style.
+func item(style string, num, level int, text string) string {
+	return PPr(fmt.Sprintf(`<w:pStyle w:val="%s"/><w:numPr><w:ilvl w:val="%d"/><w:numId w:val="%d"/></w:numPr>`, style, level, num), R(text))
 }
 
 // golden is documents with their HTML, in testdata. The files show that the
@@ -137,6 +143,45 @@ var golden = []struct {
 			P("The main language of the document is English."), Para(lang("en-GB", "Another country's English")),
 			Para(lang("fr-FR", "Tout en "), lang("fr-CA", "fran\u00E7ais")), Para(R("A word of "), lang("de-DE", "Deutsch"), R(" in it")),
 			P("\u6DF7\u5408 text"), Para(lang("x-none", "No language")))
+	}},
+	{"lists", func() *docxtest.Doc {
+		ind := func(left, hanging int) string {
+			return fmt.Sprintf(`<w:ind w:left="%d" w:hanging="%d"/>`, left, hanging)
+		}
+		lvl := func(level int, format, text, ind string, more ...string) string {
+			return strings.Replace(docxtest.Lvl(level, 1, format, text, strings.Join(more, "")), `<w:lvlJc w:val="left"/>`, `<w:lvlJc w:val="left"/><w:pPr>`+ind+`</w:pPr>`, 1)
+		}
+		symbol := `<w:rPr><w:rFonts w:ascii="Symbol" w:hAnsi="Symbol"/></w:rPr></w:lvl>`
+		bullets := strings.Replace(lvl(0, "bullet", "\uF0B7", ind(720, 360)), `</w:lvl>`, symbol, 1) + lvl(1, "bullet", "o", ind(1440, 360))
+		tight := `<w:ind w:left="720"/><w:contextualSpacing/>`
+		box := func(c string) string { return RPr(`<w:rFonts w:ascii="MS Gothic" w:hAnsi="MS Gothic"/>`, c) }
+		return docxtest.New().Styles(defaults+Style("LP", "List Paragraph", "Normal", tight, ``)+
+			Style("LB", "List Bullet", "Normal", `<w:numPr><w:numId w:val="1"/></w:numPr>`, ``)).
+			Numbering(docxtest.AbstractNum(0, bullets)+
+				docxtest.AbstractNum(1, lvl(0, "decimal", "%1.", ind(720, 360)), lvl(1, "lowerLetter", "%2.", ind(1440, 360)), lvl(2, "lowerRoman", "%3.", ind(2160, 360)))+
+				docxtest.AbstractNum(2, lvl(0, "decimal", "%1.", ind(567, 567)), lvl(1, "decimal", "%1.%2", ind(1134, 567)), lvl(2, "lowerLetter", "(%3)", ind(1701, 567)))+
+				docxtest.AbstractNum(3, lvl(0, "upperRoman", "Article %1.", `<w:ind w:left="0" w:firstLine="720"/>`))+
+				docxtest.Num(1, 0, "")+docxtest.Num(2, 1, "")+docxtest.Num(3, 1, docxtest.StartOverride(0, 4))+docxtest.Num(4, 2, "")+docxtest.Num(5, 3, "")).Body(
+			item("LP", 1, 0, "A bullet"), item("LP", 1, 1, "and one below"), item("LP", 1, 0, "The last"),
+			P("Between."),
+			item("LP", 2, 0, "One"), item("LP", 2, 1, "a"), pStyle("LP", R("More of one, and the list goes on")), item("LP", 2, 0, "Two"), item("LP", 3, 0, "Four"),
+			item("LP", 4, 0, "Clause 1"), item("LP", 4, 1, "Clause 1.1"), P("A paragraph that is not in the list."), item("LP", 4, 1, "Clause 1.2"), item("LP", 4, 2, "Clause (a)"),
+			PPr(`<w:numPr><w:ilvl w:val="0"/><w:numId w:val="4"/></w:numPr><w:ind w:left="1000" w:hanging="567"/>`, R("Clause 2, with an indent of its own")),
+			docxtest.PNum(5, 0, "A number in the first line"), pStyle("LB", R("A bullet by its style")),
+			pStyle("LP", box("\u2612"), R(" Done")), pStyle("LP", box("\u2610"), R(" To do")), pStyle("LP", R("\u2610 Yes \u2610 No")),
+			PPr(`<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A6A6A6"/></w:pBdr>`))
+	}},
+	{"numbered-styles", func() *docxtest.Doc {
+		return docxtest.New().Styles(defaults+
+			Style("H1", "heading 1", "Normal", `<w:keepNext/><w:numPr><w:numId w:val="1"/></w:numPr><w:outlineLvl w:val="0"/>`, `<w:b/><w:sz w:val="32"/>`)+
+			Style("H2", "heading 2", "H1", `<w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr><w:outlineLvl w:val="1"/>`, `<w:sz w:val="26"/>`)).
+			Numbering(docxtest.AbstractNum(0,
+				`<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="H1"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="567" w:hanging="567"/></w:pPr></w:lvl>`,
+				`<w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:pStyle w:val="H2"/><w:suff w:val="space"/><w:lvlText w:val="%1.%2"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="0" w:firstLine="0"/></w:pPr></w:lvl>`,
+				`<w:lvl w:ilvl="2"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1.%2.%3"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="1134" w:hanging="850"/></w:pPr></w:lvl>`)+docxtest.Num(1, 0, "")).Body(
+			pStyle("H1", R("Scope")), pStyle("H2", R("Who")), docxtest.PNum(1, 2, "A paragraph numbered by hand"), docxtest.PNum(1, 2, "And another"), P("Not numbered."),
+			PPr(`<w:pStyle w:val="H1"/><w:numPr><w:numId w:val="0"/></w:numPr>`, R("A heading without a number")),
+			pStyle("H1", R("Terms")), docxtest.PNum(1, 2, "No heading of level two above"))
 	}},
 	{"hostile", func() *docxtest.Doc {
 		return docxtest.New().Styles(defaults+
