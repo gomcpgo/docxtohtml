@@ -11,6 +11,9 @@ import (
 // merged into the cell above them.
 const WarnMergedCell = "merged-cell-text"
 
+// WarnFloatingTable is the kind of the warning about tables that float.
+const WarnFloatingTable = "floating-table"
+
 // sliver is the distance, in twips, under which two column edges are one: an
 // eighth of an inch. Word leaves columns a hair wide behind when cells are
 // dragged or tables pasted together. Nothing can be read in a column this
@@ -146,6 +149,9 @@ type gridCell struct {
 func (r *reader) table(t *tableRead) *model.Table {
 	if len(t.rows) == 0 {
 		return nil
+	}
+	if t.props.Float != "" {
+		r.counts.floats++
 	}
 	rows := make([][]gridCell, len(t.rows))
 	for i := range t.rows {

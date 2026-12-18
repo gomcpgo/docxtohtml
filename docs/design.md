@@ -141,7 +141,7 @@ Known gaps: Word fits a table whose cells have no width (`tcW`) to their text, w
 
 **Table styles.** A table style says what its tables look like as a whole, and apart for each of its parts (`tblStylePr`): the first and last row, the first and last column, bands of rows and of columns, and the four corner cells. A table says which parts it shows (`tblLook`, as bits of a number, as attributes, or both). The reader works out the parts each cell is in when the table has ended, since the last row and column are not known before. Then it works out the formatting of the paragraphs in each cell again, with what the style says of the cell's parts (`wml.CellParts`, `TableStyle.Part`).
 
-Each table style in use is a class, named like the classes of paragraph styles and different from them. Its rules give what most of its cells have: header cells, and the other cells in odd and in even rows of the body, or in all rows when the two are alike. The first and last rows of a style count only where no other row does, so that a row added in an editor looks like those of the body. The rules for paragraphs give what most paragraphs in Normal in its cells have. Every cell and paragraph then says on itself where it differs, so the class never makes one look wrong. The rules select only children (`table.x > * > tr > td`), so that they do not reach the cells of a table inside a cell. The default table style has no class: its margins are in the rule for all cells.
+Each table style in use is a class, named like the classes of paragraph styles and different from them. Its rules give what most of its cells have: header cells, and the other cells in odd and in even rows of the body, or in all rows when the two are alike. The first and last rows of a style count only where no other row does, so that a row added later looks like those of the body. The rules for paragraphs give what most paragraphs in Normal in its cells have. Every cell and paragraph then says on itself where it differs, so the class never makes one look wrong. The rules select only children (`table.x > * > tr > td`), so that they do not reach the cells of a table inside a cell. The default table style has no class: its margins are in the rule for all cells.
 
 These were measured in Word 16, in documents written for it:
 
@@ -154,6 +154,10 @@ These were measured in Word 16, in documents written for it:
 - **The text formatting of a table style** comes after every paragraph style, Normal too, even where Normal says only what the defaults say. It comes before the document defaults. Its bold, italic and the other toggles cancel out with those of the paragraph and character styles, as two styles do with each other.
 
 Tables in Word's own styles (Grid Table 1 and 4, Light Shading, Medium Shading 2, a style of a document's own) look the same in Chrome as in Word's PDF.
+
+**Tables from right to left** (`bidiVisual`) have `dir="rtl"`, and a table without it has `dir="ltr"` where the text around it runs the other way: Word lays a table out from right to left only when it says so. Measured in Word 16: in such a table the lines `left` and `right` are at its start and end, and so is its alignment, `left` putting it at the start; its indent is from the start. But the margins of its cells stay on the left and the right. A table that runs the other way from the text around it has `margin-inline-end: auto`, which keeps it at its own start.
+
+**A floating table** (`tblpPr`) is written in the text where it is anchored, as one that does not float. Its position is kept in `data-word-float`, as the attributes of `tblpPr`, and a warning counts such tables.
 
 **Lists in cells.** A browser counts the numbers of a list in each cell apart: the counters end at the edge of the cell. Word counts on through the cells, and after the table. So the planner forgets where it is at each edge, and a list that goes on there begins at its number (`start`), as one would after any break of counting.
 

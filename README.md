@@ -33,7 +33,7 @@ $ open contract/index.html
 - **Character formatting:** font, size, colour, bold, italic, underline of every kind, strike, superscript and subscript, highlight, shading, small and all capitals, letter spacing, language. Theme fonts and colours are worked out.
 - **Paragraph formatting:** alignment, indents, spacing, line spacing, borders, shading, page breaks, and what is kept together.
 - **Lists and their numbers:** bullets, numbers, letters and Roman numerals, lists in lists, and schemes such as 1., 1.1, (a). The numbers are counted by the browser, with rules in the head, and are those that Word shows. Lists go on after other text, and begin at any number. Numbers that belong to styles, such as those of headings, stay with the styles.
-- **Tables:** their cells as Word places them, with cells merged across and down, the widths of the table and its columns, its place on the page, header rows that repeat, row heights, and tables in tables. Columns of the file narrower than an eighth of an inch are joined into the next where no cell needs them. The lines of the table and its cells, the shading, margins and alignment of cells. Table styles, with the parts they format apart: the first and last row and column, bands of rows and columns, and corner cells, and the formatting of the text in them.
+- **Tables:** their cells as Word places them, with cells merged across and down, the widths of the table and its columns, its place on the page, header rows that repeat, row heights, and tables in tables. Columns of the file narrower than an eighth of an inch are joined into the next where no cell needs them. The lines of the table and its cells, the shading, margins and alignment of cells. Table styles, with the parts they format apart: the first and last row and column, bands of rows and columns, and corner cells, and the formatting of the text in them. Tables from right to left. A floating table stands in the text where it is anchored, with a warning.
 - **Check lists,** and lines across the page.
 - **Links and bookmarks,** line breaks and page breaks, document properties.
 - **Right-to-left text,** with alignment and indents by start and end.
@@ -43,7 +43,7 @@ Line heights and spacing are worked out so that a page printed by a browser come
 
 ## Not yet
 
-Tables from right to left, floating tables. Pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
+Pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
 
 ## The HTML
 

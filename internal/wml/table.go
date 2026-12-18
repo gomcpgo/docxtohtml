@@ -84,6 +84,11 @@ type TableProps struct {
 	// RowBand and ColBand are how many rows and columns a band of a style
 	// has, or 0 when not said.
 	RowBand, ColBand int
+	// Bidi says that the table runs from right to left (w:bidiVisual).
+	Bidi bool
+	// Float is the attributes of w:tblpPr, as name=value, of a table that
+	// floats, or "".
+	Float string
 }
 
 // The bits of w:tblLook.
@@ -139,6 +144,14 @@ func ReadTableProps(x *xmlstream.Reader) (TableProps, error) {
 			p.RowBand = columns(el)
 		case "tblStyleColBandSize":
 			p.ColBand = columns(el)
+		case "bidiVisual":
+			p.Bidi = Bool(el) == On
+		case "tblpPr":
+			var attrs []string
+			for _, a := range el.Attr {
+				attrs = append(attrs, a.Name.Local+"="+clip(a.Value))
+			}
+			p.Float = strings.Join(attrs, " ")
 		}
 		return x.Skip()
 	})
@@ -161,6 +174,7 @@ func (p *TableProps) Inherit(base *TableProps) {
 	pick(&p.Look, base.Look)
 	pick(&p.RowBand, base.RowBand)
 	pick(&p.ColBand, base.ColBand)
+	pick(&p.Bidi, base.Bidi)
 }
 
 func inheritBorder(b *Border, base Border) {

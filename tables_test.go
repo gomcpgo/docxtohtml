@@ -44,6 +44,9 @@ func TestTables(t *testing.T) {
 		{"columns a hair apart are one", table("", []int{2000, 50, 2000},
 			Tr(TcPr(`<w:gridSpan w:val="2"/>`, P("a")), Tc("b")),
 			Tr(Tc("c"), TcPr(`<w:gridSpan w:val="2"/>`, P("d")))), "<table class=\"borderless\">\n  <colgroup><col style=\"width: 100pt\"><col style=\"width: 102.5pt\"></colgroup>\n  <tbody>\n    <tr><td><p>a</p></td><td><p>b</p></td></tr>\n    <tr><td><p>c</p></td><td><p>d</p></td></tr>\n  </tbody>\n</table>\n"},
+		{"a table from right to left", table(`<w:bidiVisual/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="360" w:type="dxa"/></w:tblCellMar>`, cols[:2], Tr(Tc("a"), Tc("b"))), "<table class=\"borderless\" dir=\"rtl\" style=\"margin-inline-start: -18pt; margin-inline-end: auto\">\n  <colgroup><col style=\"width: 100pt\"><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td style=\"padding-inline-start: 18pt\"><p dir=\"ltr\">a</p></td><td style=\"padding-inline-start: 18pt\"><p dir=\"ltr\">b</p></td></tr>\n  </tbody>\n</table>\n"},
+		{"a table from left to right in text from right to left", rtlPara("x") + rtlPara("y") + table("", cols[:1], Tr(Tc("a"))), "<p>x</p>\n<p>y</p>\n<table class=\"borderless\" dir=\"ltr\" style=\"margin-inline-end: auto\">\n  <colgroup><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td><p>a</p></td></tr>\n  </tbody>\n</table>\n"},
+		{"a floating table", table(`<w:tblpPr w:leftFromText="180" w:rightFromText="180" w:vertAnchor="text" w:tblpY="1"/>`, cols[:1], Tr(Tc("a"))), "<table class=\"borderless\" data-word-float=\"leftFromText=180 rightFromText=180 vertAnchor=text tblpY=1\">\n  <colgroup><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td><p>a</p></td></tr>\n  </tbody>\n</table>\n"},
 		{"header rows", table("", cols[:2], TrPr(`<w:tblHeader/>`, Tc("a"), Tc("b")), Tr(Tc("c"), Tc("d"))), "<table class=\"borderless\">\n  <colgroup><col style=\"width: 100pt\"><col style=\"width: 100pt\"></colgroup>\n  <thead>\n    <tr><th><p>a</p></th><th><p>b</p></th></tr>\n  </thead>\n  <tbody>\n    <tr><td><p>c</p></td><td><p>d</p></td></tr>\n  </tbody>\n</table>\n"},
 		{"a header cell merged into the body ends the head", table("", cols[:2],
 			TrPr(`<w:tblHeader/>`, Tc("a"), Tc("b")),
@@ -64,11 +67,20 @@ func TestTables(t *testing.T) {
 	}
 }
 
-// TestTableWarnings checks that text Word does not show is reported.
+func rtlPara(text string) string {
+	return docxtest.PPr(`<w:bidi/>`, docxtest.RPr(`<w:rtl/>`, text))
+}
+
+// TestTableWarnings checks that text Word does not show is reported, and
+// tables that float.
 func TestTableWarnings(t *testing.T) {
 	doc := convert(t, docxtest.New().Body(table("", []int{2000}, Tr(TcPr(`<w:vMerge w:val="restart"/>`, P("a"))), Tr(TcPr(`<w:vMerge/>`, P("hidden"))))).Bytes())
 	if strings.Contains(doc.HTML, "hidden") || !slices.ContainsFunc(doc.Warnings, func(w docxtohtml.Warning) bool { return w.Kind == "merged-cell-text" }) {
 		t.Errorf("%v\n%s", doc.Warnings, doc.HTML)
+	}
+	doc = convert(t, docxtest.New().Body(table(`<w:tblpPr w:tblpY="1"/>`, []int{2000}, Tr(Tc("a")))).Bytes())
+	if !slices.ContainsFunc(doc.Warnings, func(w docxtohtml.Warning) bool { return w.Kind == "floating-table" && w.Count == 1 }) {
+		t.Errorf("%v", doc.Warnings)
 	}
 }
 

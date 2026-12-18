@@ -89,7 +89,21 @@ func (w *writer) table(ctx context.Context, t *model.Table) error {
 	case !tl.lines:
 		class, w.borderless = "borderless", true
 	}
-	w.body.WriteString(pad + "<table" + attribute("class", class) + styleAttributes(w.tableLook(&tl.props)) + ">\n")
+	// A table runs from right to left only when it says so, whatever the
+	// direction of the text around it.
+	dir, around := "ltr", w.dir
+	if tl.props.Bidi {
+		dir = "rtl"
+	}
+	attrs := attribute("class", class)
+	if dir != around {
+		attrs += attribute("dir", dir)
+	}
+	// A floating table stands where it is anchored, and keeps where it was.
+	attrs += attribute("data-word-float", tl.props.Float)
+	w.body.WriteString(pad + "<table" + attrs + styleAttributes(w.tableLook(&tl.props, dir != around)) + ">\n")
+	w.dir = dir
+	defer func() { w.dir = around }()
 	if cols := columns(t); cols != "" {
 		w.body.WriteString(pad + "  <colgroup>" + cols + "</colgroup>\n")
 	}
@@ -140,6 +154,12 @@ func (w *writer) measure(t *model.Table) *tableLook {
 		row, r := &t.Rows[i], &tl.rows[i]
 		r.props = row.Props.Except
 		r.props.Inherit(&tl.props)
+		// The margins of cells are on the left and the right as they say,
+		// also in a table from right to left, which has its lines at the
+		// start and the end.
+		if tl.props.Bidi {
+			swap(&r.props.Margins)
+		}
 		own := make([]wml.CellProps, len(row.Cells))
 		for k := range row.Cells {
 			c := &row.Cells[k]
@@ -150,6 +170,9 @@ func (w *writer) measure(t *model.Table) *tableLook {
 			}
 			own[k] = c.Props
 			own[k].Inherit(&part.Cell)
+			if tl.props.Bidi {
+				swap(&own[k].Margins)
+			}
 			// Word gives all the cells of a row the largest top and bottom
 			// margins that any of them has.
 			r.top = max(r.top, margin(&own[k], &r.props, wml.Top))
@@ -164,6 +187,9 @@ func (w *writer) measure(t *model.Table) *tableLook {
 			tl.lines = tl.lines || l[borderTop] != "" || l[borderBottom] != "" || l[borderStart] != "" || l[borderEnd] != ""
 			r.cells[k] = l
 		}
+	}
+	if tl.props.Bidi {
+		swap(&tl.props.Margins)
 	}
 	// The header rows, but for those with a cell merged with a row below
 	// them: HTML cannot merge cells of the head and the body.
@@ -548,9 +574,16 @@ func cellRule(p wml.TableProps) look {
 	return l
 }
 
+// swap turns the margins on the left and the right of a table from right to
+// left into those at its start and end.
+func swap(m *[4]wml.Opt) {
+	m[wml.Start], m[wml.End] = m[wml.End], m[wml.Start]
+}
+
 // tableLook returns what is written on a table with the properties p: its
-// width and its place.
-func (w *writer) tableLook(p *wml.TableProps) []decl {
+// width and its place. flipped says that it runs the other way from the text
+// around it, which would put it at its end.
+func (w *writer) tableLook(p *wml.TableProps, flipped bool) []decl {
 	var out []decl
 	switch width := p.Width; width.Type {
 	case "pct":
@@ -573,6 +606,9 @@ func (w *writer) tableLook(p *wml.TableProps) []decl {
 		}
 		if n != 0 {
 			out = append(out, decl{"margin-inline-start", points(n, 20)})
+		}
+		if flipped {
+			out = append(out, decl{"margin-inline-end", "auto"})
 		}
 	}
 	return out

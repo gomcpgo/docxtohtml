@@ -140,8 +140,8 @@ const (
 type counts struct {
 	pictures, notes, comments, boxes, equations, objects, sections, forms int
 
-	hidden, changes, tabs, dropCaps, columns, merged int
-	links, symbols                                   map[string]int
+	hidden, changes, tabs, dropCaps, columns, merged, floats int
+	links, symbols                                           map[string]int
 }
 
 // Read reads the main part from x, which must be at its start. Damage part of
@@ -192,6 +192,7 @@ func (r *reader) report() {
 	log.Count(WarnDropCap, "drop caps were written as ordinary letters", c.dropCaps)
 	log.Count(WarnColumnBreak, "column breaks were dropped", c.columns)
 	log.Count(WarnMergedCell, "cells merged into the cell above them had text, which was left out as Word does not show it", c.merged)
+	log.Count(WarnFloatingTable, "floating tables were written in the text where they are anchored", c.floats)
 	for _, scheme := range sortedKeys(c.links) {
 		log.Count(WarnLink, "links of the kind "+strconv.Quote(scheme)+" were written as plain text", c.links[scheme])
 	}

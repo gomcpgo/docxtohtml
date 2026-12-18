@@ -20,7 +20,7 @@ var (
 	tableParts = map[string]string{"colgroup": "table", "thead": "table", "tbody": "table", "col": "colgroup", "tr": "thead tbody", "td": "tr", "th": "tr"}
 	attributes = strings.Fields(`lang dir charset name content id class style href data-part data-word-margin-top
 		data-word-margin-bottom data-word-contextual-spacing data-word-line-height data-word-widow-control
-		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline
+		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline data-word-float
 		start type data-continue data-no-number checked colspan rowspan`)
 	properties = strings.Fields(`font-family font-size font-weight font-style font-variant text-transform color
 		letter-spacing text-decoration background-color text-align margin-top margin-bottom margin-inline-start
