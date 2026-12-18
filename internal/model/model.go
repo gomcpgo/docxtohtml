@@ -77,7 +77,10 @@ type Row struct {
 type Cell struct {
 	Col, ColSpan, RowSpan int
 	Props                 wml.CellProps
-	Blocks                []Block
+	// Parts is the parts of its table that the cell is in, as far as the
+	// table's style goes: a bit for each (wml.CellParts).
+	Parts  uint16
+	Blocks []Block
 }
 
 // Paragraph is one paragraph.

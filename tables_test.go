@@ -92,9 +92,13 @@ func TestTableNumbers(t *testing.T) {
 			// Its counter is the cell's, in a browser.
 			"in a cell": table("", []int{2000, 2000}, Tr(TcPr("", item(0, "a"), item(1, "b")), TcPr("", item(2, "c"), item(3, "d"))),
 				Tr(Tc(""), TcPr("", item(4, "e")))) + item(5, "f"),
+			// Whose class has rules for odd and even rows.
+			"in a cell of a banded table": table(`<w:tblStyle w:val="Bands"/>`, []int{2000, 2000}, Tr(TcPr("", item(0, "a"), item(1, "b")), TcPr("", item(2, "c"), item(3, "d"))),
+				Tr(Tc(""), TcPr("", item(4, "e")))) + item(5, "f"),
 		} {
 			t.Run(tt.name+" that begins "+name, func(t *testing.T) {
-				doc := convert(t, docxtest.New().Numbering(tt.numbering).Body(in).Bytes())
+				bands := `<w:style w:type="table" w:styleId="Bands"><w:name w:val="Bands"/><w:tblStylePr w:type="band1Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="EEEEEE"/></w:tcPr></w:tblStylePr></w:style>`
+				doc := convert(t, docxtest.New().Styles(bands).Numbering(tt.numbering).Body(in).Bytes())
 				got, err := shown(doc.HTML)
 				if err != nil {
 					t.Fatal(err)
@@ -145,7 +149,7 @@ func TestTableLooks(t *testing.T) {
 		{"the indent of older documents is that of the text", "", "", table(`<w:tblInd w:w="720" w:type="dxa"/>`+grid+`<w:tblCellMar><w:left w:w="108" w:type="dxa"/></w:tblCellMar>`, cols[:1], Tr(Tc("a"))), "<table style=\"margin-inline-start: 30.1pt\">\n  <colgroup><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td style=\"border: 0.5pt solid #000000; padding-inline-start: 5.4pt\"><p>a</p></td></tr>\n  </tbody>\n</table>\n"},
 		{"the indent of newer documents is that of the table", "", mode15, table(`<w:tblInd w:w="720" w:type="dxa"/>`+grid+`<w:tblCellMar><w:left w:w="108" w:type="dxa"/></w:tblCellMar>`, cols[:1], Tr(Tc("a"))), "<table style=\"margin-inline-start: 36pt\">\n  <colgroup><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td style=\"border: 0.5pt solid #000000; padding-inline-start: 5.4pt\"><p>a</p></td></tr>\n  </tbody>\n</table>\n"},
 		{"the style of a table", normal + `<w:style w:type="table" w:styleId="Grid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:tblPr>` + grid + `</w:tblPr></w:style>`, mode15,
-			table(`<w:tblStyle w:val="Grid"/>`, cols, Tr(Tc("a"), Tc("b"))), "<table>\n  <colgroup><col style=\"width: 100pt\"><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td style=\"border: 0.5pt solid #000000\"><p>a</p></td><td style=\"border: 0.5pt solid #000000\"><p>b</p></td></tr>\n  </tbody>\n</table>\n"},
+			table(`<w:tblStyle w:val="Grid"/>`, cols, Tr(Tc("a"), Tc("b"))), "<table class=\"table-grid\">\n  <colgroup><col style=\"width: 100pt\"><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td><p>a</p></td><td><p>b</p></td></tr>\n  </tbody>\n</table>\n"},
 		{"a row has properties of its own", "", "", table(grid, cols, Tr(Tc("a"), Tc("b")),
 			`<w:tr><w:tblPrEx><w:tblBorders><w:insideV w:val="nil"/></w:tblBorders></w:tblPrEx>`+Tc("c")+Tc("d")+`</w:tr>`), "<table style=\"margin-inline-start: -0.5pt\">\n  <colgroup><col style=\"width: 100pt\"><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td style=\"border: 0.5pt solid #000000\"><p>a</p></td><td style=\"border: 0.5pt solid #000000\"><p>b</p></td></tr>\n    <tr><td style=\"border-top: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-inline-start: 0.5pt solid #000000\"><p>c</p></td><td style=\"border-top: 0.5pt solid #000000; border-bottom: 0.5pt solid #000000; border-inline-end: 0.5pt solid #000000\"><p>d</p></td></tr>\n  </tbody>\n</table>\n"},
 		{"automatic spacing ends at the edges of a cell", "", "", table("", cols[:1], Tr(TcPr("",

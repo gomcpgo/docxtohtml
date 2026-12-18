@@ -85,7 +85,7 @@ func (w *writer) unstyle(p *model.Paragraph) {
 	if !strings.EqualFold(p.Style.Name, listParagraph) {
 		return
 	}
-	run := w.Styles.ResolveRun(p.Style, wml.RunProps{})
+	run := w.Styles.ResolveRun(p.Style, wml.RunProps{}, nil)
 	if w.textLook(&run, false) == w.textLook(w.normal, false) {
 		w.wordStyles[p], p.Style = p.Style, w.Styles.Normal
 	}

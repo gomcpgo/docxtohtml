@@ -2,7 +2,7 @@
 
 A pure-Go package that converts Word documents (`.docx`) to HTML that keeps their look and their structure, so that a document can go on being edited. It is the reverse of [htmltodocx](https://github.com/gomcpgo/htmltodocx). To get the text of a document as Markdown, for a language model or a search index, use [undocx](https://github.com/gomcpgo/undocx) instead.
 
-**Status: early. Text, styles, formatting, lists and tables are converted. Table styles and pictures are not yet: see "Not yet" below.**
+**Status: early. Text, styles, formatting, lists and tables are converted. Pictures are not yet: see "Not yet" below.**
 
 ```go
 doc, err := docxtohtml.Convert(ctx, file, size, nil)
@@ -33,7 +33,7 @@ $ open contract/index.html
 - **Character formatting:** font, size, colour, bold, italic, underline of every kind, strike, superscript and subscript, highlight, shading, small and all capitals, letter spacing, language. Theme fonts and colours are worked out.
 - **Paragraph formatting:** alignment, indents, spacing, line spacing, borders, shading, page breaks, and what is kept together.
 - **Lists and their numbers:** bullets, numbers, letters and Roman numerals, lists in lists, and schemes such as 1., 1.1, (a). The numbers are counted by the browser, with rules in the head, and are those that Word shows. Lists go on after other text, and begin at any number. Numbers that belong to styles, such as those of headings, stay with the styles.
-- **Tables:** their cells as Word places them, with cells merged across and down, the widths of the table and its columns, its place on the page, header rows that repeat, row heights, and tables in tables. Columns of the file narrower than an eighth of an inch are joined into the next where no cell needs them. The lines of the table and its cells, the shading, margins and alignment of cells. A table without lines has the class `borderless`.
+- **Tables:** their cells as Word places them, with cells merged across and down, the widths of the table and its columns, its place on the page, header rows that repeat, row heights, and tables in tables. Columns of the file narrower than an eighth of an inch are joined into the next where no cell needs them. The lines of the table and its cells, the shading, margins and alignment of cells. Table styles, with the parts they format apart: the first and last row and column, bands of rows and columns, and corner cells, and the formatting of the text in them.
 - **Check lists,** and lines across the page.
 - **Links and bookmarks,** line breaks and page breaks, document properties.
 - **Right-to-left text,** with alignment and indents by start and end.
@@ -43,7 +43,7 @@ Line heights and spacing are worked out so that a page printed by a browser come
 
 ## Not yet
 
-Table styles beyond their lines and margins, tables from right to left, floating tables. Pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
+Tables from right to left, floating tables. Pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
 
 ## The HTML
 
@@ -71,6 +71,7 @@ h1 { font-size: 16pt; font-weight: normal; color: #2f5496; margin-top: 12pt; mar
 
 - The first rule is the style Normal, which every other starts from. Headings 1 to 6 are the rules of their elements, and any other style is a class.
 - Where the class does not give back the style's name, the rule keeps it: `--name: "Body Text"`. The style that it was based on is `--word-based-on`.
+- A table style is a class on its tables. Its rules are for the cells of its own rows, such as `table.grid-table-4 > * > tr > td`, with one for odd and one for even rows where the style bands them, and for the paragraphs in its cells. A cell says on itself where it differs, as a first row or column does. A table without a style and without lines has the class `borderless`.
 - Lists are `ul` and `ol` with paragraphs in their items. One with numbers or bullets of its own has a class with its rules, which start from a line such as `--levels: "%1." decimal, "%1.%2" decimal`. `data-continue` says that a list goes on from the one before it, and `data-no-number` that an item only holds a deeper level. A style with a number has `--number: "%1." decimal`.
 - What Word says and HTML has no property for, such as tab stops, is kept as `--word-...` in a rule and `data-word-...` on an element.
 - `<meta name="dialect">` is the version of these conventions. It changes when a program that reads the HTML would have to.

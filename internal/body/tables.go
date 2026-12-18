@@ -153,6 +153,10 @@ func (r *reader) table(t *tableRead) *model.Table {
 	}
 	cols, widths := columns(rows, t.widths)
 	out := &model.Table{Props: t.props, Columns: widths, Rows: make([]model.Row, len(t.rows))}
+	style := r.cfg.Styles.Table(t.props.Style)
+	props := t.props
+	props.Inherit(&style.Table)
+	parts := map[uint16]*wml.TablePart{} // what the style says of cells in the same parts
 	type merge struct {
 		col, span, start, end int
 		cell                  *model.Cell
@@ -167,7 +171,7 @@ func (r *reader) table(t *tableRead) *model.Table {
 		row.Cells = make([]model.Cell, 0, len(cells))
 		next = next[:0]
 		k := 0
-		for _, c := range cells {
+		for n, c := range cells {
 			if c.merge == wml.MergeContinue {
 				for k < len(above) && above[k].col < c.col {
 					k++
@@ -181,7 +185,15 @@ func (r *reader) table(t *tableRead) *model.Table {
 					continue
 				}
 			}
-			row.Cells = append(row.Cells, model.Cell{Col: c.col, ColSpan: c.span, RowSpan: 1, Props: c.read.props, Blocks: c.read.blocks})
+			cell := model.Cell{Col: c.col, ColSpan: c.span, RowSpan: 1, Props: c.read.props, Blocks: c.read.blocks}
+			cell.Parts = wml.CellParts(&props, i, len(rows), n, len(cells))
+			part := parts[cell.Parts]
+			if part == nil {
+				part = ptr(style.Part(cell.Parts))
+				parts[cell.Parts] = part
+			}
+			r.restyle(cell.Blocks, part)
+			row.Cells = append(row.Cells, cell)
 			if c.merge != wml.MergeNone {
 				// row.Cells has room for every cell of the row, so the
 				// pointer stays good.
@@ -195,6 +207,27 @@ func (r *reader) table(t *tableRead) *model.Table {
 	}
 	return out
 }
+
+// restyle works out again the formatting of the paragraphs of a cell, with
+// what the style of its table says of it.
+func (r *reader) restyle(blocks []model.Block, table *wml.TablePart) {
+	for _, b := range blocks {
+		p := b.Para
+		own, ok := r.own[p]
+		if !ok {
+			continue
+		}
+		delete(r.own, p)
+		p.Props = r.cfg.Styles.ResolvePara(own, table)
+		p.Mark = r.format(p.Style, r.share(own.Mark), table)
+		for i := range p.Inlines {
+			in := &p.Inlines[i]
+			in.Format = r.format(p.Style, in.Direct, table)
+		}
+	}
+}
+
+func ptr[T any](v T) *T { return &v }
 
 // gridCells places the cells of a row on the grid of the file. The older merge
 // across columns (w:hMerge) joins cells and keeps the text of each.

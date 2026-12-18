@@ -65,6 +65,11 @@ type writer struct {
 	tables, borderless   bool   // and tables, of which some have no lines
 	pad                  string // in front of each line of the body, in a table's cells
 	cells                look   // that the rule gives every cell
+	tableLooks           map[*model.Table]*tableLook
+	tableClasses         map[string]*tableClass // by the ID of the style
+	classOrder           []*tableClass
+	inCell               *textRule // what the rules give paragraphs in the cell being written, or nil
+	names                namer     // the classes
 
 	// Lists, see plan.go.
 	defs       map[*[wml.Levels]wml.Level]*listDef
@@ -120,10 +125,11 @@ type script struct{ eastAsian, other bool }
 
 // Write returns the document as HTML.
 func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error) {
-	normal := cfg.Styles.ResolveRun(cfg.Styles.Normal, wml.RunProps{})
+	normal := cfg.Styles.ResolveRun(cfg.Styles.Normal, wml.RunProps{}, nil)
 	w := &writer{Config: cfg, normal: &normal,
 		styles: map[*wml.Style]*style{}, looks: map[lookKey]look{}, wanted: map[string]bool{},
-		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{}}
+		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{},
+		tableLooks: map[*model.Table]*tableLook{}, tableClasses: map[string]*tableClass{}, names: namer{}}
 	w.eastAsian = hasEastAsian(doc)
 	w.plan(doc)
 	w.survey(doc)
@@ -131,7 +137,9 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 	w.nameStyles()
 	w.styleLists(doc)
 	w.findRule(doc)
-	w.cells = cellRule(w.Styles.Table(""))
+	w.cells = cellRule(w.Styles.Table("").Table)
+	w.styleTables(doc.Blocks)
+	w.decideClasses()
 
 	if err := w.blocks(ctx, doc.Blocks, false); err != nil {
 		return "", err
@@ -304,7 +312,7 @@ func (w *writer) use(st *wml.Style) *style {
 	if s == nil {
 		s = &style{Style: st, run: &st.Run}
 		if st.Type == "paragraph" {
-			run := w.Styles.ResolveRun(st, wml.RunProps{})
+			run := w.Styles.ResolveRun(st, wml.RunProps{}, nil)
 			s.run = &run
 		}
 		w.styles[st] = s
@@ -337,7 +345,7 @@ func level(p *model.Paragraph) int {
 
 // nameStyles works out the class and the look of every style in use.
 func (w *writer) nameStyles() {
-	names := namer{}
+	names := w.names
 	for _, s := range w.used() {
 		s.complex = s.complexChars*2 > s.chars || s.chars == 0 && s.run.IsComplex()
 		if w.needsClass(s) {
@@ -347,7 +355,7 @@ func (w *writer) nameStyles() {
 			s.look = w.characterLook(s.run, s.complex)
 			continue
 		}
-		props := w.Styles.ResolvePara(wml.ParaProps{Style: s.ID})
+		props := w.Styles.ResolvePara(wml.ParaProps{Style: s.ID}, nil)
 		s.look = w.textLook(s.run, s.complex)
 		w.paraLook(&s.look, &props, s, fontHeight(s.run, s.complex), place{})
 		// The colour behind the text of a paragraph is written on the text.
@@ -531,6 +539,9 @@ func (w *writer) rules(sb *strings.Builder) {
 	}
 	if w.borderless {
 		rule("table.borderless td, table.borderless th", []decl{{"border", "none"}})
+	}
+	for _, c := range w.classOrder {
+		w.classRules(c, rule)
 	}
 	if w.marks {
 		rule("mark", []decl{{"background-color", markColor}, {"color", "inherit"}})

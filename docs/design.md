@@ -127,7 +127,7 @@ Word places cells on a grid of columns, `tblGrid`, and a cell covers one or more
 - **Deleted rows and cells** are left out, as tracked changes are accepted.
 - **A cell that holds only paragraphs** is written on one line with the others of its row. Lists and tables in a cell put each cell on lines of its own.
 
-**The look of a cell** is worked out in full and written as far as it differs from the rule for cells, as for paragraphs. A line or margin of the cell's own comes first, then the table's, then that of the table's style and the styles it is based on, and the default table style. A row may have properties of its own (`tblPrEx`). The outer lines of the table are those of its sides, and the lines between cells `insideH` and `insideV`. Where the lines of two cells meet, the browser draws the wider. The rule for cells has the margins of the default table style, and none without one, as in Word.
+**The look of a cell** is worked out in full and written as far as it differs from the rules for cells, as for paragraphs. A line or margin of the cell's own comes first, then those of the parts of the table's style that it is in, then the table's, then that of the table's style and the styles it is based on, and the default table style. A row may have properties of its own (`tblPrEx`). The outer lines of the table are those of its sides, and the lines between cells `insideH` and `insideV`. Where the lines of two cells meet, the browser draws the wider. The rule for cells has the margins of the default table style, and none without one, as in Word.
 
 These were measured in Word 16 against Chrome, where the text of each line now stands within a point:
 
@@ -138,6 +138,22 @@ These were measured in Word 16 against Chrome, where the text of each line now s
 - **Automatic spacing** (`beforeAutospacing`) leaves no space before the first paragraph of a cell and after the last. Other spacing does.
 
 Known gaps: Word fits a table whose cells have no width (`tcW`) to their text, where the HTML takes the widths of the grid. That is 29 tables of 1,336. Word joins tables that follow each other with nothing between into one; the HTML keeps them apart.
+
+**Table styles.** A table style says what its tables look like as a whole, and apart for each of its parts (`tblStylePr`): the first and last row, the first and last column, bands of rows and of columns, and the four corner cells. A table says which parts it shows (`tblLook`, as bits of a number, as attributes, or both). The reader works out the parts each cell is in when the table has ended, since the last row and column are not known before. Then it works out the formatting of the paragraphs in each cell again, with what the style says of the cell's parts (`wml.CellParts`, `TableStyle.Part`).
+
+Each table style in use is a class, named like the classes of paragraph styles and different from them. Its rules give what most of its cells have: header cells, and the other cells in odd and in even rows of the body, or in all rows when the two are alike. The first and last rows of a style count only where no other row does, so that a row added in an editor looks like those of the body. The rules for paragraphs give what most paragraphs in Normal in its cells have. Every cell and paragraph then says on itself where it differs, so the class never makes one look wrong. The rules select only children (`table.x > * > tr > td`), so that they do not reach the cells of a table inside a cell. The default table style has no class: its margins are in the rule for all cells.
+
+These were measured in Word 16, in documents written for it:
+
+- **Which part wins** where they meet: a corner cell over its row, a first or last row over a column, a column over a band of columns, and a band of columns over a band of rows.
+- **A corner cell shows** only when both of its parts are shown: the top left one needs the first row and the first column.
+- **A table without `tblLook`** shows the first row, the first column and bands of rows.
+- **Bands count cells, not columns.** A cell that covers two columns is one in the count, and the first cell of a row that starts a column in is its first column. Bands begin after a first row or column that is shown, and have as many rows or columns as the style says.
+- **A cell merged down** looks like the first row it is in.
+- **The lines of a part** are on its sides and between its cells: a row is a part across, a column a part down.
+- **The text formatting of a table style** comes after every paragraph style, Normal too, even where Normal says only what the defaults say. It comes before the document defaults. Its bold, italic and the other toggles cancel out with those of the paragraph and character styles, as two styles do with each other.
+
+Tables in Word's own styles (Grid Table 1 and 4, Light Shading, Medium Shading 2, a style of a document's own) look the same in Chrome as in Word's PDF.
 
 **Lists in cells.** A browser counts the numbers of a list in each cell apart: the counters end at the edge of the cell. Word counts on through the cells, and after the table. So the planner forgets where it is at each edge, and a list that goes on there begins at its number (`start`), as one would after any break of counting.
 

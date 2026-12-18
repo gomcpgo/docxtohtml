@@ -27,6 +27,11 @@ type segment struct {
 func (w *writer) paraLooks(p *model.Paragraph, at place, it *item) (have, want look) {
 	s := w.styles[p.Style]
 	have, want = s.look, s.look
+	if r := w.inCell; r != nil && it == nil && level(p) == 0 {
+		for _, q := range r.props {
+			have[q] = r.look[q]
+		}
+	}
 	clear(want[firstPara:styleNumber])
 	size := paragraphSize(p, s)
 	want[fontSize] = points(size, 2)

@@ -15,6 +15,9 @@ type Style struct {
 	Para           ParaProps
 	Run            RunProps
 	Table          TableProps
+	// Parts is what a table style says of each part of its tables, and in
+	// [WholeTable] of all its cells.
+	Parts *[TableParts]TablePart
 
 	merged bool // Para and Run hold what the styles it is based on say too
 	// plain is the indents without those of the list that the style is in.
@@ -99,6 +102,10 @@ func ReadStyles(x *xmlstream.Reader) (*Styles, error) {
 }
 
 func readStyle(x *xmlstream.Reader, st *Style) error {
+	if st.Type == "table" {
+		st.Parts = &[TableParts]TablePart{}
+	}
+	var cell CellProps
 	err := Children(x, func(el xml.StartElement) (err error) {
 		switch el.Name.Local {
 		case "name":
@@ -114,9 +121,22 @@ func readStyle(x *xmlstream.Reader, st *Style) error {
 		case "tblPr":
 			st.Table, err = ReadTableProps(x)
 			return err
+		case "tcPr":
+			cell, err = ReadCellProps(x)
+			return err
+		case "tblStylePr":
+			if part, ok := partNames[Attr(el, "type")]; ok && st.Parts != nil {
+				return readPart(x, &st.Parts[part])
+			}
 		}
 		return x.Skip()
 	})
+	if st.Parts != nil {
+		// What the style says of its tables, after what it says of them as a
+		// part.
+		whole := &st.Parts[WholeTable]
+		whole.inherit(&TablePart{Para: st.Para, Run: st.Run, Cell: cell})
+	}
 	if n := st.Heading(); n != 0 && st.Para.Outline == 0 {
 		// The built-in heading styles have their level by their name, which
 		// is the same in every language, unlike their ID.
@@ -247,20 +267,46 @@ func (s *Styles) Paragraph(id string) *Style {
 	return st
 }
 
-// Table returns what the table style with the given ID says of its tables,
-// with what the styles it is based on say. An ID that is empty or unknown is
-// the default table style.
-func (s *Styles) Table(id string) TableProps {
+// TableStyle is what a table style says, with what the styles it is based on
+// say.
+type TableStyle struct {
+	ID, Name string
+	Default  bool // it is the default table style, or there is none
+	Table    TableProps
+	Parts    [TableParts]TablePart
+}
+
+// Table returns the table style with the given ID. An ID that is empty or
+// unknown is the default table style.
+func (s *Styles) Table(id string) *TableStyle {
 	st := s.byID[id]
 	if st == nil || st.Type != "table" || id == "" {
 		st = s.table
 	}
-	var p TableProps
+	out := &TableStyle{Default: st == s.table}
+	if st != nil {
+		out.ID, out.Name = st.ID, st.Name
+	}
 	for i := 0; st != nil && i < maxChain; i++ {
-		p.Inherit(&st.Table)
+		out.Table.Inherit(&st.Table)
+		for k := range out.Parts {
+			out.Parts[k].inherit(&st.Parts[k])
+		}
 		st = s.Base(st)
 	}
-	return p
+	return out
+}
+
+// Part returns what a table style says of a cell that is in the given parts,
+// a bit for each: what the parts that win say, then the others.
+func (t *TableStyle) Part(parts uint16) TablePart {
+	var out TablePart
+	for k := TableParts - 1; k >= 0; k-- {
+		if parts&(1<<k) != 0 {
+			out.inherit(&t.Parts[k])
+		}
+	}
+	return out
 }
 
 // Character returns the character style with the given ID, or nil.
@@ -274,8 +320,10 @@ func (s *Styles) Character(id string) *Style {
 }
 
 // ResolvePara works out the properties of a paragraph from its own, its
-// style's and the document defaults.
-func (s *Styles) ResolvePara(p ParaProps) ParaProps {
+// style's, those that the style of its table gives it in its cell, or nil
+// outside tables, and the document defaults. Every paragraph style, Normal
+// too, comes before the table style in Word.
+func (s *Styles) ResolvePara(p ParaProps, table *TablePart) ParaProps {
 	st := s.Paragraph(p.Style)
 	base := st.Para
 	switch num, fromStyle := s.Numbering(&p); {
@@ -285,33 +333,40 @@ func (s *Styles) ResolvePara(p ParaProps) ParaProps {
 		p.indent(s.numbering.Level(num, s))
 	}
 	p.inherit(&base)
+	if table != nil {
+		p.inherit(&table.Para)
+	}
 	p.inherit(&s.para)
 	return p
 }
 
 // ResolveRun works out the formatting of a run from its own properties, its
-// character style, its paragraph's style and the document defaults.
+// character style, its paragraph's style, what the style of its table gives
+// it in its cell, or nil outside tables, and the document defaults.
 //
 // Bold, italic and some others are toggles (ECMA-376 Part 1, 17.7.3): direct
 // formatting states the result outright, but a paragraph style and a
 // character style that both turn one on cancel out. This is why text in the
-// Strong style inside a bold heading is not bold in Word. The document
-// defaults apply when no style speaks. The toggles of the result are On or
-// Off, never Unset.
-func (s *Styles) ResolveRun(para *Style, run RunProps) RunProps {
+// Strong style inside a bold heading is not bold in Word, nor bold text in
+// the bold first row of a table. The document defaults apply when no style
+// speaks. The toggles of the result are On or Off, never Unset.
+func (s *Styles) ResolveRun(para *Style, run RunProps, table *TablePart) RunProps {
 	out := run
-	char := &RunProps{}
+	char, inTable := &RunProps{}, &RunProps{}
 	if st := s.Character(run.Style); st != nil {
 		char = &st.Run
 	}
+	if table != nil {
+		inTable = &table.Run
+	}
 	s.merge(para)
-	direct, fromChar, fromPara, defaults := run.toggles(), char.toggles(), para.Run.toggles(), s.run.toggles()
+	direct, fromChar, fromPara, fromTable, defaults := run.toggles(), char.toggles(), para.Run.toggles(), inTable.toggles(), s.run.toggles()
 	for i, t := range out.toggles() {
 		switch {
 		case *direct[i] != Unset:
-		case *fromChar[i] != Unset || *fromPara[i] != Unset:
+		case *fromChar[i] != Unset || *fromPara[i] != Unset || *fromTable[i] != Unset:
 			*t = Off
-			if (*fromChar[i] == On) != (*fromPara[i] == On) {
+			if (*fromChar[i] == On) != (*fromPara[i] == On) != (*fromTable[i] == On) {
 				*t = On
 			}
 		case *defaults[i] == On:
@@ -322,6 +377,7 @@ func (s *Styles) ResolveRun(para *Style, run RunProps) RunProps {
 	}
 	out.inherit(char)
 	out.inherit(&para.Run)
+	out.inherit(inTable)
 	out.inherit(&s.run)
 	return out
 }

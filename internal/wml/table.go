@@ -37,16 +37,82 @@ func readWidth(el xml.StartElement) Width {
 	return Width{}
 }
 
+// Lines is the borders around a table, a part of one or a cell, and between
+// its rows and its columns.
+type Lines struct {
+	Borders          [4]Border
+	InsideH, InsideV Border
+}
+
+// readLines reads a w:tblBorders or w:tcBorders element whose start tag has
+// just been read.
+func readLines(x *xmlstream.Reader, l *Lines) error {
+	return Children(x, func(b xml.StartElement) error {
+		switch b.Name.Local {
+		case "insideH":
+			l.InsideH = readBorder(b)
+		case "insideV":
+			l.InsideV = readBorder(b)
+		default:
+			if side, ok := side(b); ok {
+				l.Borders[side] = readBorder(b)
+			}
+		}
+		return x.Skip()
+	})
+}
+
+func (l *Lines) inherit(base *Lines) {
+	for i := range l.Borders {
+		inheritBorder(&l.Borders[i], base.Borders[i])
+	}
+	inheritBorder(&l.InsideH, base.InsideH)
+	inheritBorder(&l.InsideV, base.InsideV)
+}
+
 // TableProps is what a w:tblPr element states, or w:tblPrEx for one row.
 type TableProps struct {
-	Style   string // w:tblStyle
-	Width   Width
-	Align   string // w:jc
-	Indent  Opt    // w:tblInd, in twips
-	Borders [4]Border
-	// InsideH and InsideV are the borders between rows and between columns.
-	InsideH, InsideV Border
-	Margins          [4]Opt // of the cells, in twips
+	Style  string // w:tblStyle
+	Width  Width
+	Align  string // w:jc
+	Indent Opt    // w:tblInd, in twips
+	Lines
+	Margins [4]Opt // of the cells, in twips
+	// Look is which parts of its style the table shows (w:tblLook), as the
+	// bits of its w:val.
+	Look Opt
+	// RowBand and ColBand are how many rows and columns a band of a style
+	// has, or 0 when not said.
+	RowBand, ColBand int
+}
+
+// The bits of w:tblLook.
+const (
+	LookFirstRow = 0x20
+	LookLastRow  = 0x40
+	LookFirstCol = 0x80
+	LookLastCol  = 0x100
+	LookNoHBand  = 0x200
+	LookNoVBand  = 0x400
+)
+
+// readLook reads a w:tblLook, which has its bits in w:val, or in attributes
+// of their own, or both.
+func readLook(el xml.StartElement) Opt {
+	n, err := strconv.ParseUint(Val(el), 16, 16)
+	look := Opt{V: int(n), Set: true}
+	if err != nil {
+		look.V = 0
+	}
+	for name, bit := range map[string]int{"firstRow": LookFirstRow, "lastRow": LookLastRow, "firstColumn": LookFirstCol, "lastColumn": LookLastCol, "noHBand": LookNoHBand, "noVBand": LookNoVBand} {
+		switch onOff(el, name, Unset) {
+		case On:
+			look.V |= bit
+		case Off:
+			look.V &^= bit
+		}
+	}
+	return look
 }
 
 // ReadTableProps reads a w:tblPr or w:tblPrEx element whose start tag has
@@ -64,21 +130,15 @@ func ReadTableProps(x *xmlstream.Reader) (TableProps, error) {
 		case "tblInd":
 			p.Indent = twips(el, "w")
 		case "tblBorders":
-			return Children(x, func(b xml.StartElement) error {
-				switch b.Name.Local {
-				case "insideH":
-					p.InsideH = readBorder(b)
-				case "insideV":
-					p.InsideV = readBorder(b)
-				default:
-					if side, ok := side(b); ok {
-						p.Borders[side] = readBorder(b)
-					}
-				}
-				return x.Skip()
-			})
+			return readLines(x, &p.Lines)
 		case "tblCellMar":
 			return readMargins(x, &p.Margins)
+		case "tblLook":
+			p.Look = readLook(el)
+		case "tblStyleRowBandSize":
+			p.RowBand = columns(el)
+		case "tblStyleColBandSize":
+			p.ColBand = columns(el)
 		}
 		return x.Skip()
 	})
@@ -94,12 +154,13 @@ func (p *TableProps) Inherit(base *TableProps) {
 		p.Align = base.Align
 	}
 	pick(&p.Indent, base.Indent)
-	for i := range p.Borders {
-		inheritBorder(&p.Borders[i], base.Borders[i])
+	p.Lines.inherit(&base.Lines)
+	for i := range p.Margins {
 		pick(&p.Margins[i], base.Margins[i])
 	}
-	inheritBorder(&p.InsideH, base.InsideH)
-	inheritBorder(&p.InsideV, base.InsideV)
+	pick(&p.Look, base.Look)
+	pick(&p.RowBand, base.RowBand)
+	pick(&p.ColBand, base.ColBand)
 }
 
 func inheritBorder(b *Border, base Border) {
@@ -210,16 +271,27 @@ func readMerge(el xml.StartElement) Merge {
 	return MergeContinue
 }
 
-// CellProps is what a w:tcPr element states.
+// CellProps is what a w:tcPr element states. The lines between rows and
+// columns are those of a part of a table, in a table style.
 type CellProps struct {
 	Span           int   // the columns of the grid it covers, from 1
 	VMerge, HMerge Merge // its part in a merge down rows and across columns
-	Borders        [4]Border
-	Shading        Shading
-	Margins        [4]Opt // in twips
-	VAlign         string // w:vAlign
-	Deleted        bool   // a tracked change
-	Changed        bool   // inserted, merged, or its properties changed
+	Lines
+	Shading Shading
+	Margins [4]Opt // in twips
+	VAlign  string // w:vAlign
+	Deleted bool   // a tracked change
+	Changed bool   // inserted, merged, or its properties changed
+}
+
+// Inherit fills in the look that p does not state from base.
+func (p *CellProps) Inherit(base *CellProps) {
+	p.Lines.inherit(&base.Lines)
+	pick(&p.Shading, base.Shading)
+	for i := range p.Margins {
+		pick(&p.Margins[i], base.Margins[i])
+	}
+	pick(&p.VAlign, base.VAlign)
 }
 
 // ReadCellProps reads a w:tcPr element whose start tag has just been read.
@@ -234,12 +306,7 @@ func ReadCellProps(x *xmlstream.Reader) (CellProps, error) {
 		case "hMerge":
 			p.HMerge = readMerge(el)
 		case "tcBorders":
-			return Children(x, func(b xml.StartElement) error {
-				if side, ok := side(b); ok {
-					p.Borders[side] = readBorder(b)
-				}
-				return x.Skip()
-			})
+			return readLines(x, &p.Lines)
 		case "shd":
 			p.Shading = readShading(el)
 		case "tcMar":
@@ -254,4 +321,98 @@ func ReadCellProps(x *xmlstream.Reader) (CellProps, error) {
 		return x.Skip()
 	})
 	return p, err
+}
+
+// The parts of a table that a table style formats apart (w:tblStylePr), and
+// the whole of it. Where parts meet, the later one wins in Word: a corner
+// cell over its row, a first or last row over a column, and a column, or a
+// band of columns, over a band of rows.
+const (
+	WholeTable = iota
+	Band1Horz
+	Band2Horz
+	Band1Vert
+	Band2Vert
+	FirstCol
+	LastCol
+	FirstRow
+	LastRow
+	NWCell
+	NECell
+	SWCell
+	SECell
+	TableParts
+)
+
+var partNames = map[string]int{
+	"wholeTable": WholeTable, "band1Horz": Band1Horz, "band2Horz": Band2Horz, "band1Vert": Band1Vert, "band2Vert": Band2Vert,
+	"firstCol": FirstCol, "lastCol": LastCol, "firstRow": FirstRow, "lastRow": LastRow,
+	"nwCell": NWCell, "neCell": NECell, "swCell": SWCell, "seCell": SECell,
+}
+
+// TablePart is what a table style says of a part of its tables: of the
+// paragraphs and text in its cells, and of the cells. The lines of a part
+// are on its sides and between its cells.
+type TablePart struct {
+	Para ParaProps
+	Run  RunProps
+	Cell CellProps
+}
+
+func (p *TablePart) inherit(base *TablePart) {
+	p.Para.inherit(&base.Para)
+	p.Run.inherit(&base.Run)
+	p.Cell.Inherit(&base.Cell)
+}
+
+// readPart reads a w:tblStylePr element whose start tag has just been read.
+func readPart(x *xmlstream.Reader, p *TablePart) error {
+	return Children(x, func(el xml.StartElement) (err error) {
+		switch el.Name.Local {
+		case "pPr":
+			p.Para, err = ReadParaProps(x)
+		case "rPr":
+			p.Run, err = ReadRunProps(x)
+		case "tcPr":
+			p.Cell, err = ReadCellProps(x)
+		default:
+			err = x.Skip()
+		}
+		return err
+	})
+}
+
+// CellParts returns the parts of a table that a cell is in, a bit for each,
+// in a table with the properties p. The cell is the cell-th of cells in its
+// row, and the row the row-th of rows. Word counts the cells of a row, not
+// the columns they stand in, and bands start after a first row or column
+// that is shown. A table that does not say which parts it shows shows the
+// first row, the first column and bands of rows.
+func CellParts(p *TableProps, row, rows, cell, cells int) uint16 {
+	look := LookFirstRow | LookFirstCol | LookNoVBand
+	if p.Look.Set {
+		look = p.Look.V
+	}
+	first, last := row == 0 && look&LookFirstRow != 0, row == rows-1 && look&LookLastRow != 0
+	firstCol, lastCol := cell == 0 && look&LookFirstCol != 0, cell == cells-1 && look&LookLastCol != 0
+	parts := uint16(1) << WholeTable
+	for part, in := range map[int]bool{FirstRow: first, LastRow: last, FirstCol: firstCol, LastCol: lastCol,
+		NWCell: first && firstCol, NECell: first && lastCol, SWCell: last && firstCol, SECell: last && lastCol} {
+		if in {
+			parts |= 1 << part
+		}
+	}
+	if look&LookNoHBand == 0 && !first && !last {
+		if look&LookFirstRow != 0 {
+			row--
+		}
+		parts |= 1 << (Band1Horz + row/max(p.RowBand, 1)%2)
+	}
+	if look&LookNoVBand == 0 && !firstCol && !lastCol {
+		if look&LookFirstCol != 0 {
+			cell--
+		}
+		parts |= 1 << (Band1Vert + cell/max(p.ColBand, 1)%2)
+	}
+	return parts
 }

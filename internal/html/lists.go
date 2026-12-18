@@ -261,7 +261,7 @@ func (w *writer) define(doc *model.Document) {
 				if u.kind = cssKinds[d.levels[k].Format]; d.levels[k].Format == "bullet" {
 					u.kind = "bullet"
 				}
-				u.format = ptr(w.Styles.ResolveRun(w.Styles.Normal, d.levels[k].Run))
+				u.format = ptr(w.Styles.ResolveRun(w.Styles.Normal, d.levels[k].Run, nil))
 				continue
 			}
 			most := 0
@@ -356,7 +356,7 @@ func (d *listDef) countsAt(n *model.Number, k int) bool {
 // labelFormat returns the formatting of the number of a paragraph: that of
 // its mark, and on top what the level says.
 func (w *writer) labelFormat(p *model.Paragraph, lv *wml.Level) *wml.RunProps {
-	f := w.Styles.ResolveRun(p.Style, lv.Run.Over(&p.Props.Mark))
+	f := lv.Run.Over(p.Mark)
 	if lv.Format == "bullet" {
 		// The bullet is an ordinary character now.
 		f.Ascii, f.HAnsi, f.EastAsia, f.Complex = w.normal.Ascii, w.normal.HAnsi, w.normal.EastAsia, w.normal.Complex
