@@ -178,12 +178,21 @@ func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
 		return "", err
 	}
 
+	numbering := wml.NoNumbering()
+	if err := part("numbering", func(x *xmlstream.Reader) (err error) {
+		numbering, err = wml.ReadNumbering(x)
+		return err
+	}); err != nil {
+		return "", err
+	}
+	styles.SetNumbering(numbering)
+
 	x, c, err := s.pkg.XML(ctx, s.main, body.Understood)
 	if err != nil {
 		return "", err
 	}
 	defer c.Close()
-	doc, err := body.Read(x, body.Config{Styles: styles, Links: links, Log: s.log})
+	doc, err := body.Read(x, body.Config{Styles: styles, Numbering: numbering, Links: links, Log: s.log})
 	if err != nil {
 		return "", err
 	}

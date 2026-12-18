@@ -201,6 +201,12 @@ func (p *RunProps) inherit(base *RunProps) {
 	pick(&p.LangComplex, base.LangComplex)
 }
 
+// Over returns p with what it leaves unsaid from base.
+func (p RunProps) Over(base *RunProps) RunProps {
+	p.inherit(base)
+	return p
+}
+
 func (p *RunProps) toggles() [8]*Tri {
 	return [8]*Tri{&p.Bold, &p.BoldCS, &p.Italic, &p.ItalicCS, &p.Caps, &p.SmallCaps, &p.Strike, &p.Vanish}
 }
@@ -329,6 +335,12 @@ type Tab struct {
 	Align, Leader string
 }
 
+// NumPr is the numbering that a w:numPr element states.
+type NumPr struct {
+	ID, Level       int // an ID of 0 takes away the numbering of the style
+	HasID, HasLevel bool
+}
+
 // ParaProps is what a w:pPr element states. What it does not state has its
 // zero value.
 type ParaProps struct {
@@ -362,8 +374,8 @@ type ParaProps struct {
 	// DropCap reports that the paragraph is a drop cap, which belongs to
 	// the start of the next paragraph.
 	DropCap bool
-	// Numbered reports that the paragraph says it is in a list.
-	Numbered Tri
+	// Num is the list that the paragraph says it is in.
+	Num NumPr
 	// SectionEnd reports that a section ends with this paragraph.
 	SectionEnd bool
 	// Changed reports that a tracked change of the formatting or of the
@@ -396,7 +408,6 @@ func (p *ParaProps) inherit(base *ParaProps) {
 		pick(&p.Borders[i], base.Borders[i])
 	}
 	pick(&p.Shading, base.Shading)
-	pick(&p.Numbered, base.Numbered)
 	p.Tabs = mergeTabs(p.Tabs, base.Tabs)
 }
 
@@ -497,11 +508,11 @@ func ReadParaProps(x *xmlstream.Reader) (ParaProps, error) {
 			p.DropCap = d == "drop" || d == "margin"
 		case "numPr":
 			return Children(x, func(n xml.StartElement) error {
-				if n.Name.Local == "numId" {
-					p.Numbered = On
-					if Val(n) == "0" {
-						p.Numbered = Off // switches off numbering that a style gives
-					}
+				switch n.Name.Local {
+				case "numId":
+					p.Num.ID, p.Num.HasID = number(Val(n))
+				case "ilvl":
+					p.Num.Level, p.Num.HasLevel = number(Val(n))
 				}
 				return x.Skip()
 			})

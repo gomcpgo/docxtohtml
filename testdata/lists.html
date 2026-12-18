@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="generator" content="docxtohtml">
+<meta name="dialect" content="1">
+<title></title>
+<style data-part="styles">
+p, h1, h2, h3, h4, h5, h6 { font-family: Calibri, Carlito, sans-serif; font-size: 11pt; margin-top: 0; margin-bottom: 8pt; line-height: 1.317 }
+.list-bullet { --name: "List Bullet" }
+hr { border: none; border-bottom: 0.75pt solid #a6a6a6; margin: 14.4pt 0 8pt }
+</style>
+<style data-part="lists">
+ul, ol { margin: 0 0 8pt; padding-inline-start: 36pt; font-family: Calibri, Carlito, sans-serif; font-size: 11pt; line-height: 1.317 }
+ol ol:where(:not([type])) { list-style-type: lower-alpha }
+ol ol ol:where(:not([type])) { list-style-type: lower-roman }
+li > ul, li > ol { margin: 0 }
+li[data-no-number] { list-style: none; counter-increment: list-item 0 }
+li > p:not([class]) { margin-bottom: 0 }
+ul.checklist { list-style: none; padding-inline-start: 36pt }
+ol.clauses { --levels: "%1." decimal, "%1.%2" decimal, "(%3)" lower-alpha }
+ol.clauses { list-style: none; padding-inline-start: 28.35pt }
+ol.clauses > li > ol { list-style: none; padding-inline-start: 28.35pt }
+ol.clauses > li > ol > li > ol { list-style: none; padding-inline-start: 28.35pt }
+ol.clauses li { position: relative }
+ol.clauses li::before { position: absolute }
+ol.clauses:not([data-continue]) { counter-reset: clauses-1 clauses-2 clauses-3 }
+ol.clauses > li { counter-increment: clauses-1; counter-set: clauses-2 clauses-3 }
+ol.clauses > li::before { inset-inline-start: -28.35pt; content: counter(clauses-1) "." }
+ol.clauses > li > ol > li { counter-increment: clauses-2; counter-set: clauses-3 }
+ol.clauses > li > ol > li::before { inset-inline-start: -28.35pt; content: counter(clauses-1) "." counter(clauses-2) }
+ol.clauses > li > ol > li > ol > li { counter-increment: clauses-3 }
+ol.clauses > li > ol > li > ol > li::before { inset-inline-start: -28.35pt; content: "(" counter(clauses-3, lower-alpha) ")" }
+ol.clauses li[data-no-number] { counter-increment: none; counter-set: none }
+ol.clauses li[data-no-number]::before { content: none }
+ol.list-1 { --levels: "Article %1." upper-roman }
+ol.list-1 { list-style: none; padding-inline-start: 0 }
+ol.list-1 li { position: relative }
+ol.list-1 li::before { position: absolute; text-indent: 0 }
+ol.list-1:not([data-continue]) { counter-reset: list-1-1 }
+ol.list-1 > li { counter-increment: list-1-1; text-indent: 108pt }
+ol.list-1 > li::before { inset-inline-start: 36pt; content: "Article " counter(list-1-1, upper-roman) "." }
+ol.list-1 li[data-no-number] { counter-increment: none; counter-set: none }
+ol.list-1 li[data-no-number]::before { content: none }
+</style>
+</head>
+<body>
+<ul>
+  <li><p>A bullet</p>
+    <ul>
+      <li><p>and one below</p></li>
+    </ul>
+  </li>
+  <li><p>The last</p></li>
+</ul>
+<p>Between.</p>
+<ol style="margin-bottom: 0">
+  <li><p>One</p>
+    <ol>
+      <li><p>a</p></li>
+    </ol>
+    <p>More of one, and the list goes on</p>
+  </li>
+  <li><p>Two</p></li>
+</ol>
+<ol start="4" style="margin-bottom: 0">
+  <li><p>Four</p></li>
+</ol>
+<ol class="clauses">
+  <li><p>Clause 1</p>
+    <ol>
+      <li><p>Clause 1.1</p></li>
+    </ol>
+  </li>
+</ol>
+<p>A paragraph that is not in the list.</p>
+<ol class="clauses" data-continue>
+  <li data-no-number><ol>
+      <li><p>Clause 1.2</p>
+        <ol>
+          <li><p style="margin-bottom: 8pt">Clause (a)</p></li>
+        </ol>
+      </li>
+    </ol>
+  </li>
+  <li style="margin-inline-start: 21.65pt"><p>Clause 2, with an indent of its own</p></li>
+</ol>
+<ol class="list-1">
+  <li><p>A number in the first line</p></li>
+</ol>
+<ul>
+  <li><p class="list-bullet">A bullet by its style</p></li>
+</ul>
+<ul class="checklist">
+  <li><p><input type="checkbox" checked> Done</p></li>
+  <li><p><input type="checkbox"> To do</p>
+    <p>☐ Yes ☐ No</p>
+  </li>
+</ul>
+<hr>
+</body>
+</html>

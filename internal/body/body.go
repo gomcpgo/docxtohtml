@@ -64,7 +64,8 @@ func Understood(ns string) bool {
 
 // Config is what the reader needs besides the part itself.
 type Config struct {
-	Styles *wml.Styles
+	Styles    *wml.Styles
+	Numbering *wml.Numbering
 	// Links maps the relationship ID of an external hyperlink to its
 	// address.
 	Links map[string]string
@@ -96,12 +97,18 @@ type reader struct {
 	// of the paragraph with a hidden mark that it began with, which the
 	// whole then has, or nil.
 	carry []piece
-	held  *wml.ParaProps
+	held  *heldPara
 	marks []string // bookmarks begun and not yet attached to anything
 
+	lists   *lists
 	formats map[formatKey]*wml.RunProps
 	direct  map[wml.RunProps]*wml.RunProps
 	counts  counts
+}
+
+type heldPara struct {
+	props  wml.ParaProps
+	number *model.Number
 }
 
 type formatKey struct {
@@ -125,7 +132,7 @@ const (
 )
 
 type counts struct {
-	tables, pictures, notes, comments, boxes, equations, objects, numbered, sections, forms int
+	tables, pictures, notes, comments, boxes, equations, objects, sections, forms int
 
 	hidden, changes, tabs, dropCaps, columns int
 	links, symbols                           map[string]int
@@ -136,7 +143,7 @@ type counts struct {
 // is returned. Damage before any text is an error, as is a limit.
 func Read(x *xmlstream.Reader, cfg Config) (*model.Document, error) {
 	doc := &model.Document{}
-	r := &reader{x: x, cfg: cfg, doc: doc, out: &doc.Blocks,
+	r := &reader{x: x, cfg: cfg, doc: doc, out: &doc.Blocks, lists: newLists(cfg.Numbering, cfg.Styles),
 		formats: map[formatKey]*wml.RunProps{}, direct: map[wml.RunProps]*wml.RunProps{},
 		counts: counts{links: map[string]int{}, symbols: map[string]int{}}}
 	err := r.blocks(0)
@@ -161,7 +168,6 @@ func (r *reader) report() {
 		n    int
 	}{
 		{"tables, whose text is written as paragraphs", c.tables},
-		{"lists and numbering, whose items are written as paragraphs without their numbers", c.numbered},
 		{"sections with a page setup of their own", c.sections},
 		{"pictures", c.pictures},
 		{"footnotes and endnotes", c.notes},
@@ -173,6 +179,7 @@ func (r *reader) report() {
 	} {
 		log.Count(WarnNotConverted, "not converted yet: "+n.what, n.n)
 	}
+	r.lists.report(log)
 	log.Count(WarnHidden, "pieces of hidden text were left out", c.hidden)
 	log.Count(WarnChanges, "tracked changes were written as accepted", c.changes)
 	log.Count(WarnTab, "tabs were written as a wide space", c.tabs)
@@ -829,18 +836,19 @@ func (r *reader) finish(p *para) {
 	case p.props.MarkDeleted:
 		r.carry = pieces
 	case r.format(p.style, r.share(p.props.Mark)).Vanish == wml.On:
-		// Word runs a paragraph whose mark is hidden into the next one.
+		// Word runs a paragraph whose mark is hidden into the next one, and
+		// still counts both in their lists.
+		number := r.lists.number(&p.props)
 		if r.held == nil && len(pieces) > 0 {
-			props := p.props
-			r.held = &props
+			r.held = &heldPara{p.props, number}
 		}
 		r.carry = pieces
 	default:
-		props := p.props
+		out := heldPara{p.props, r.lists.number(&p.props)}
 		if r.held != nil {
-			props, r.held = *r.held, nil
+			out, r.held = *r.held, nil
 		}
-		r.emit(props, pieces)
+		r.emit(out, pieces)
 	}
 	*r.out = append(*r.out, p.boxes...)
 	if p.props.SectionEnd {
@@ -852,29 +860,28 @@ func (r *reader) finish(p *para) {
 // came.
 func (r *reader) flush() {
 	if len(r.carry) > 0 {
-		var props wml.ParaProps
+		var out heldPara
 		if r.held != nil {
-			props = *r.held
+			out = *r.held
 		}
-		r.emit(props, r.carry)
+		r.emit(out, r.carry)
 	}
 	r.carry, r.held = nil, nil
 }
 
 // emit turns a paragraph into blocks. A page break in its text ends it: what
 // follows goes on as a paragraph of its own after the break.
-func (r *reader) emit(props wml.ParaProps, pieces []piece) {
-	style := r.cfg.Styles.Paragraph(props.Style)
-	if props = r.cfg.Styles.ResolvePara(props); props.Numbered == wml.On {
-		r.counts.numbered++
-	}
+func (r *reader) emit(p heldPara, pieces []piece) {
+	style, number := r.cfg.Styles.Paragraph(p.props.Style), p.number
+	props := r.cfg.Styles.ResolvePara(p.props)
 	first := 0
 	for i, in := range pieces {
 		if in.brk != pageBreak {
 			continue
 		}
 		if i > first {
-			r.block(style, props, pieces[first:i])
+			r.block(style, props, number, pieces[first:i])
+			number = nil
 			// The rest is the same paragraph to Word, so it does not begin
 			// like a new one.
 			props.Before, props.BeforeAuto, props.FirstLine, props.PageBreakBefore = wml.Opt{Set: true}, wml.Off, wml.Opt{Set: true}, wml.Off
@@ -883,12 +890,12 @@ func (r *reader) emit(props wml.ParaProps, pieces []piece) {
 		first = i + 1
 	}
 	if first == 0 || first < len(pieces) {
-		r.block(style, props, pieces[first:])
+		r.block(style, props, number, pieces[first:])
 	}
 }
 
-func (r *reader) block(style *wml.Style, props wml.ParaProps, pieces []piece) {
-	para := &model.Paragraph{Style: style, Props: props, Mark: r.format(style, r.share(props.Mark))}
+func (r *reader) block(style *wml.Style, props wml.ParaProps, number *model.Number, pieces []piece) {
+	para := &model.Paragraph{Style: style, Props: props, Number: number, Mark: r.format(style, r.share(props.Mark))}
 	plain := r.share(wml.RunProps{})
 	for i, in := range pieces {
 		if in.brk == columnBreak {

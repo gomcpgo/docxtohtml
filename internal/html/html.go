@@ -21,6 +21,9 @@ import (
 // WarnBookmark is the kind of the warning about links that lead nowhere.
 const WarnBookmark = "bookmark"
 
+// WarnNumber is the kind of the warning about numbers that CSS cannot count.
+const WarnNumber = "number"
+
 // Meta is the document properties.
 type Meta struct {
 	Title, Author, Subject, Keywords, Description, ModifiedBy string
@@ -57,6 +60,26 @@ type writer struct {
 	missing   int                         // links to bookmarks that are not there
 
 	links, marks, breaks bool // the document has links, highlights, page breaks
+
+	// Lists, see plan.go.
+	defs       map[*[wml.Levels]wml.Level]*listDef
+	defOrder   []*listDef
+	step       int                             // the indent of lists without a class, in twips
+	outline    *listDef                        // the list whose numbers belong to styles, or nil
+	numbers    map[*wml.Style]int              // the level of the number of a style, from 1
+	items      map[*model.Paragraph]*item      // the paragraphs in lists
+	wordStyles map[*model.Paragraph]*wml.Style // the styles of paragraphs that were given another
+	schemes    []*listDef                      // the lists that have a class, once for each
+	starts     map[start]bool
+	checks     bool // there are lists with boxes to tick
+	checkLeft  int
+	texts      int        // numbers written as text
+	open       []openItem // the lists that are open while writing
+	itemLook   look       // what the paragraphs of items have, where Normal has something else
+	itemProps  []prop     // the properties in which it differs
+	listTop    int        // the space around the outermost lists, in twips
+	listBottom int
+	rule       *model.Paragraph // what a line across the page looks like, or nil
 
 	body strings.Builder
 }
@@ -96,40 +119,65 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 	w := &writer{Config: cfg, normal: &normal,
 		styles: map[*wml.Style]*style{}, looks: map[lookKey]look{}, wanted: map[string]bool{},
 		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{}}
+	w.eastAsian = hasEastAsian(doc)
+	w.plan(doc)
 	w.survey(doc)
 	w.nameBookmarks(doc)
 	w.nameStyles()
+	w.styleLists(doc)
+	w.findRule(doc)
 
 	for i, b := range doc.Blocks {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
 		if b.Para == nil {
+			w.closeLists(0)
 			w.body.WriteString("<div class=\"page-break\"></div>\n")
 			continue
 		}
-		at := place{first: i == 0}
-		if i > 0 && doc.Blocks[i-1].Para != nil {
-			prev := doc.Blocks[i-1].Para
-			at.stylePrev, at.boxPrev = prev.Style == b.Para.Style, joined(prev, b.Para)
-			_, after := spacing(&prev.Props, place{styleNext: at.stylePrev})
-			at.above = after.V
+		it := w.items[b.Para]
+		if it == nil {
+			w.closeLists(0)
+		} else {
+			w.enter(it)
 		}
-		if i+1 < len(doc.Blocks) && doc.Blocks[i+1].Para != nil {
-			next := doc.Blocks[i+1].Para
-			at.styleNext, at.boxNext = next.Style == b.Para.Style, joined(b.Para, next)
+		if w.isRule(b.Para) {
+			w.body.WriteString("<hr>\n")
+			continue
 		}
-		w.paragraph(b.Para, at)
+		w.paragraph(b.Para, w.around(doc, i), it)
+		if it == nil {
+			w.body.WriteByte('\n')
+		}
 		if int64(w.body.Len()) > w.MaxBytes {
 			return "", w.tooLarge()
 		}
 	}
+	w.closeLists(0)
 	w.Log.Count(WarnBookmark, "links to places that are not in the document were written as plain text", w.missing)
 	out := w.head() + w.body.String() + "</body>\n</html>\n"
 	if int64(len(out)) > w.MaxBytes {
 		return "", w.tooLarge()
 	}
 	return out, nil
+}
+
+// around returns what is around the paragraph at i that bears on its look.
+func (w *writer) around(doc *model.Document, i int) place {
+	para := doc.Blocks[i].Para
+	at := place{first: i == 0}
+	if i > 0 && doc.Blocks[i-1].Para != nil {
+		prev := doc.Blocks[i-1].Para
+		at.stylePrev, at.boxPrev = w.wordStyle(prev) == w.wordStyle(para), joined(prev, para)
+		_, after := spacing(&prev.Props, place{styleNext: at.stylePrev})
+		at.above = after.V
+	}
+	if i+1 < len(doc.Blocks) && doc.Blocks[i+1].Para != nil {
+		next := doc.Blocks[i+1].Para
+		at.styleNext, at.boxNext = w.wordStyle(next) == w.wordStyle(para), joined(para, next)
+	}
+	return at
 }
 
 func (w *writer) tooLarge() error {
@@ -176,7 +224,6 @@ func (w *writer) survey(doc *model.Document) {
 				w.links = true
 				w.wanted[strings.ToLower(in.Link.Bookmark)] = true
 			}
-			w.eastAsian = w.eastAsian || scriptOf(in.Text).eastAsian
 			if w.underline(in.Format) != w.underline(st.run) || strike(in.Format) != strike(st.run) {
 				st.uneven = true
 			}
@@ -205,6 +252,20 @@ func (w *writer) survey(doc *model.Document) {
 	if w.lang == "" && plainLang(w.normal.Lang) {
 		w.lang = w.normal.Lang
 	}
+}
+
+func hasEastAsian(doc *model.Document) bool {
+	for _, b := range doc.Blocks {
+		if b.Para == nil {
+			continue
+		}
+		for i := range b.Para.Inlines {
+			if scriptOf(b.Para.Inlines[i].Text).eastAsian {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *style) count(in *model.Inline) {
@@ -313,6 +374,9 @@ func (w *writer) nameStyles() {
 		if s.uneven {
 			s.look[textDecoration] = ""
 		}
+		if n := w.numbers[s.Style]; n > 0 {
+			s.look[styleNumber] = w.outline.numberValue(n - 1)
+		}
 	}
 }
 
@@ -403,7 +467,9 @@ func (w *writer) head() string {
 	}
 	sb.WriteString("<style data-part=\"styles\">\n")
 	w.rules(&sb)
-	sb.WriteString("</style>\n</head>\n<body>\n")
+	sb.WriteString("</style>\n")
+	w.listRules(&sb)
+	sb.WriteString("</head>\n<body>\n")
 	return sb.String()
 }
 
@@ -471,6 +537,9 @@ func (w *writer) rules(sb *strings.Builder) {
 		rule("a", []decl{{"color", c}, declare(textDecoration, l[textDecoration])})
 	case w.links:
 		rule("a", []decl{{"color", "inherit"}, {"text-decoration", "none"}})
+	}
+	if w.rule != nil {
+		rule("hr", w.ruleLook(w.rule))
 	}
 	if w.marks {
 		rule("mark", []decl{{"background-color", markColor}, {"color", "inherit"}})

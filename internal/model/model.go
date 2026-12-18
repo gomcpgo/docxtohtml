@@ -23,8 +23,26 @@ type Paragraph struct {
 	// Mark is the formatting that the paragraph mark ends up with.
 	Mark    *wml.RunProps
 	Inlines []Inline
+	// Number is the paragraph's place in a list, or nil.
+	Number *Number
 	// Marks is the bookmarks at the end of the paragraph, after all text.
 	Marks []string
+}
+
+// Number is the place of a paragraph in a list, and the number that Word
+// shows for it.
+type Number struct {
+	// List is the definition that counts, and Levels what its levels look
+	// like here. Paragraphs of the same list share both.
+	List   *wml.AbstractNum
+	Levels *[wml.Levels]wml.Level
+	Level  int
+	// Counts holds the numbers of the levels up to this one.
+	Counts [wml.Levels]int
+	// Label is what Word shows: "4.2", "(b)" or a bullet.
+	Label string
+	// FromStyle reports that the number belongs to the paragraph's style.
+	FromStyle bool
 }
 
 // InlineKind says what an Inline is.

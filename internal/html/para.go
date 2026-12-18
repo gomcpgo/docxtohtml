@@ -22,14 +22,35 @@ type segment struct {
 	drawn bool
 }
 
-// paragraph writes a paragraph.
-func (w *writer) paragraph(p *model.Paragraph, at place) {
+// looks returns the look that a paragraph has from the rules, and the one it
+// should have.
+func (w *writer) paraLooks(p *model.Paragraph, at place, it *item) (have, want look) {
 	s := w.styles[p.Style]
-	want := s.look
-	clear(want[firstPara:])
+	have, want = s.look, s.look
+	clear(want[firstPara:styleNumber])
 	size := paragraphSize(p, s)
 	want[fontSize] = points(size, 2)
-	w.paraLook(&want, &p.Props, s, size, at)
+	props := p.Props
+	if it != nil {
+		props.IndStart.V -= it.left
+		if p.Number != nil {
+			props.FirstLine = wml.Opt{V: it.text, Set: true}
+		}
+		if have[textIndent] == "" {
+			have[textIndent] = length(wml.Opt{V: it.text})
+		}
+	}
+	w.paraLook(&want, &props, s, size, at)
+	return have, want
+}
+
+// paragraph writes a paragraph, which is in a list when it has an item.
+func (w *writer) paragraph(p *model.Paragraph, at place, it *item) {
+	s := w.styles[p.Style]
+	have, want := w.paraLooks(p, at, it)
+	if it != nil {
+		w.inItem(p, at, it, &have, &want)
+	}
 
 	dir := "ltr"
 	if p.Props.Bidi == wml.On {
@@ -49,7 +70,10 @@ func (w *writer) paragraph(p *model.Paragraph, at place) {
 	if dir != w.dir {
 		w.body.WriteString(attribute("dir", dir))
 	}
-	w.body.WriteString(styleAttributes(change(&s.look, &want)) + ">")
+	w.body.WriteString(styleAttributes(change(&have, &want)) + ">")
+	if it != nil && it.box != "" {
+		w.body.WriteString(it.box + " ")
+	}
 
 	segments := make([]segment, len(p.Inlines))
 	dirs := directions(p.Inlines, dir)
@@ -72,8 +96,23 @@ func (w *writer) paragraph(p *model.Paragraph, at place) {
 			}
 		}
 	}
+	// What ends before a break does not go on over it.
+	for i := len(segments) - 1; i >= 0; i-- {
+		if !segments[i].br {
+			continue
+		}
+		var next []element
+		if i+1 < len(segments) {
+			next = segments[i+1].within
+		}
+		n := 0
+		for n < len(next) && n < len(segments[i].within) && next[n] == segments[i].within[n] {
+			n++
+		}
+		segments[i].within = segments[i].within[:n]
+	}
 	w.text(segments)
-	w.body.WriteString("</" + tag + ">\n")
+	w.body.WriteString("</" + tag + ">")
 }
 
 // paragraphSize returns the size of a paragraph in half-points. A browser

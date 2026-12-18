@@ -2,7 +2,7 @@
 
 A pure-Go package that converts Word documents (`.docx`) to HTML that keeps their look and their structure, so that a document can go on being edited. It is the reverse of [htmltodocx](https://github.com/gomcpgo/htmltodocx). To get the text of a document as Markdown, for a language model or a search index, use [undocx](https://github.com/gomcpgo/undocx) instead.
 
-**Status: early. Text, styles and formatting are converted. Lists, tables and pictures are not yet: see "Not yet" below.**
+**Status: early. Text, styles, formatting and lists are converted. Tables and pictures are not yet: see "Not yet" below.**
 
 ```go
 doc, err := docxtohtml.Convert(ctx, file, size, nil)
@@ -32,6 +32,8 @@ $ open contract/index.html
 - **Styles as styles.** Each style in use is one rule in the head, and its paragraphs name it by their class. Only formatting set on a paragraph or a piece of text by itself is written on the element. Change the rule for `h1` and every heading changes, as in Word.
 - **Character formatting:** font, size, colour, bold, italic, underline of every kind, strike, superscript and subscript, highlight, shading, small and all capitals, letter spacing, language. Theme fonts and colours are worked out.
 - **Paragraph formatting:** alignment, indents, spacing, line spacing, borders, shading, page breaks, and what is kept together.
+- **Lists and their numbers:** bullets, numbers, letters and Roman numerals, lists in lists, and schemes such as 1., 1.1, (a). The numbers are counted by the browser, with rules in the head, and are those that Word shows. Lists go on after other text, and begin at any number. Numbers that belong to styles, such as those of headings, stay with the styles.
+- **Check lists,** and lines across the page.
 - **Links and bookmarks,** line breaks and page breaks, document properties.
 - **Right-to-left text,** with alignment and indents by start and end.
 - **Tracked changes** as accepted. Hidden text is left out.
@@ -40,7 +42,7 @@ Line heights and spacing are worked out so that a page printed by a browser come
 
 ## Not yet
 
-Lists and their numbers, tables, pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
+Tables, pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
 
 ## The HTML
 
@@ -68,6 +70,7 @@ h1 { font-size: 16pt; font-weight: normal; color: #2f5496; margin-top: 12pt; mar
 
 - The first rule is the style Normal, which every other starts from. Headings 1 to 6 are the rules of their elements, and any other style is a class.
 - Where the class does not give back the style's name, the rule keeps it: `--name: "Body Text"`. The style that it was based on is `--word-based-on`.
+- Lists are `ul` and `ol` with paragraphs in their items. One with numbers or bullets of its own has a class with its rules, which start from a line such as `--levels: "%1." decimal, "%1.%2" decimal`. `data-continue` says that a list goes on from the one before it, and `data-no-number` that an item only holds a deeper level. A style with a number has `--number: "%1." decimal`.
 - What Word says and HTML has no property for, such as tab stops, is kept as `--word-...` in a rule and `data-word-...` on an element.
 - `<meta name="dialect">` is the version of these conventions. It changes when a program that reads the HTML would have to.
 

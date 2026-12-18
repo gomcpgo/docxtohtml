@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -68,6 +69,8 @@ func TestBody(t *testing.T) {
 		{"an empty paragraph has the size of its mark", PPr(`<w:rPr><w:sz w:val="48"/></w:rPr>`), "<p style=\"font-size: 24pt\"><br></p>\n"},
 		{"the mark after text does not count", PPr(`<w:rPr><w:sz w:val="8"/></w:rPr>`, R("a")), "<p>a</p>\n"},
 		{"at least counts from the size of the paragraph", PPr(`<w:spacing w:line="400" w:lineRule="atLeast"/>`, RPr(`<w:sz w:val="16"/>`, "a")), "<p style=\"font-size: 8pt; line-height: 2.5\" data-word-line-height=\"at-least 20pt\">a</p>\n"},
+		{"a break after a link is not in it", Para(anchor("x", R("a"), `<w:r><w:br/></w:r>`), R("b")) + Para(mark("x"), R("c")), "<p><a href=\"#x\">a</a><br>b</p>\n<p id=\"x\">c</p>\n"},
+		{"a line across the page", P("a") + PPr(`<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A6A6A6"/></w:pBdr>`) + P("b"), "<p>a</p>\n<hr>\n<p>b</p>\n"},
 		{"characters HTML may not have", P("a\u0085b"), "<p>ab</p>\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -131,6 +134,9 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+var legal = docxtest.AbstractNum(0, docxtest.Lvl(0, 1, "decimal", "%1.", ""), docxtest.Lvl(1, 1, "decimal", "%1.%2", ""), docxtest.Lvl(2, 1, "lowerLetter", "(%3)", "")) +
+	docxtest.AbstractNum(1, docxtest.Lvl(0, 1, "decimal", "%1.", ""), docxtest.Lvl(1, 1, "bullet", "-", "")) + docxtest.Num(1, 0, "") + docxtest.Num(2, 1, "")
+
 // TestLinear converts documents that would take minutes if the time grew with
 // the square of their size.
 func TestLinear(t *testing.T) {
@@ -148,16 +154,32 @@ func TestLinear(t *testing.T) {
 		"boxes":           strings.Repeat(PPr(boxOf("1"), R("a")), n/5),
 		"same bookmark":   strings.Repeat(Para(mark("a"), R("x")), n),
 		"alike bookmarks": strings.Repeat(Para(mark("a b"), mark("a-b"), mark("a+b"), R("x")), n/5),
+		"items":           strings.Repeat(docxtest.PNum(1, 0, "a")+docxtest.PNum(1, 2, "b"), n/5),
+		"lists":           strings.Repeat(docxtest.PNum(1, 0, "a")+docxtest.PNum(2, 1, "b")+P("c"), n/5),
 		"open fields":     Para(strings.Repeat(`<w:r><w:fldChar w:fldCharType="begin"/></w:r>`, n), R("x")),
 	} {
 		t.Run(name, func(t *testing.T) {
-			data := docxtest.New().Styles(defaults).Body(in).Bytes()
+			data := docxtest.New().Styles(defaults).Numbering(legal).Body(in).Bytes()
 			start := time.Now()
 			convert(t, data)
 			if d := time.Since(start); d > 20*time.Second {
 				t.Errorf("took %v", d)
 			}
 		})
+	}
+	// Many lists that each look different.
+	var numbering, items strings.Builder
+	for i := range 2000 {
+		numbering.WriteString(docxtest.AbstractNum(i, docxtest.Lvl(0, 1, "decimal", fmt.Sprintf("%%1 of %d", i), "")))
+		items.WriteString(docxtest.PNum(i+1, 0, "x"))
+	}
+	for i := range 2000 {
+		numbering.WriteString(docxtest.Num(i+1, i, ""))
+	}
+	begin := time.Now()
+	convert(t, docxtest.New().Numbering(numbering.String()).Body(items.String()).Bytes())
+	if d := time.Since(begin); d > 20*time.Second {
+		t.Errorf("lists that look different took %v", d)
 	}
 	// Bookmarks with different names that all give the same id.
 	var sb strings.Builder
@@ -194,13 +216,13 @@ func FuzzConvert(f *testing.F) {
 	f.Fuzz(try)
 }
 
-// FuzzParts changes the XML of the main part and of the styles, which a
+// FuzzParts changes the XML of the main part, the styles and the lists, which a
 // change to the zip file would seldom reach.
 func FuzzParts(f *testing.F) {
-	f.Add(P("x"), defaults)
+	f.Add(P("x"), defaults, legal)
 	for _, tt := range golden {
 		d := tt.doc()
-		main, styles := "", ""
+		main, styles, numbering := "", "", ""
 		for _, e := range d.Entries() {
 			switch e.Name {
 			case "word/document.xml":
@@ -209,11 +231,13 @@ func FuzzParts(f *testing.F) {
 			case "word/styles.xml":
 				_, styles, _ = strings.Cut(string(e.Data), "<w:docDefaults>")
 				styles, _, _ = strings.Cut("<w:docDefaults>"+styles, "</w:styles>")
+			case "word/numbering.xml":
+				numbering = string(e.Data[bytes.Index(e.Data, []byte("<w:abstractNum")):bytes.Index(e.Data, []byte("</w:numbering>"))])
 			}
 		}
-		f.Add(main, styles)
+		f.Add(main, styles, numbering)
 	}
-	f.Fuzz(func(t *testing.T, main, styles string) {
-		try(t, docxtest.New().Styles(styles).Body(main).Bytes())
+	f.Fuzz(func(t *testing.T, main, styles, numbering string) {
+		try(t, docxtest.New().Styles(styles).Numbering(numbering).Body(main).Bytes())
 	})
 }

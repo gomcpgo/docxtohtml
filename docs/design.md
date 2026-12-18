@@ -31,7 +31,7 @@ internal/html: the model as an HTML file
 docxtohtml: Convert
 ```
 
-`opc`, `xmlstream`, `sniff`, `numfmt`, `symbols` and `docxtest` were copied from undocx, whose `docs/design.md` has the reasons behind them. The two packages have different aims, text against look, and each is free to change its copy.
+`opc`, `xmlstream`, `sniff`, `numfmt`, `symbols`, `docxtest` and the reading and counting of lists were copied from undocx, whose `docs/design.md` has the reasons behind them. The two packages have different aims, text against look, and each is free to change its copy.
 
 The whole document is held in memory. The rules in the head depend on which styles and scripts the text uses, and the result is one string anyway.
 
@@ -82,6 +82,42 @@ Measured in Word, in documents of compatibility modes 11, 12, 14 and 15 alike:
 - **Symbol fonts** are translated to the Unicode characters that look the same. A glyph that has none stays at its place in the private use area, in its font, with a warning.
 - **Page breaks end a paragraph.** What comes after one in the same paragraph goes on as a paragraph with no space or first-line indent before it.
 
+## Lists
+
+Word has no lists, only paragraphs that each name a list definition and a level. `internal/body/lists.go` counts as Word does, and gives each paragraph its label and the counts of all levels. Everything else happens before the first paragraph is written, in `plan.go`:
+
+1. **The definitions in use are collected** (`lists.go`), with what their paragraphs have in common at each level: the indents of most of them, the look of the number, the longest label.
+2. **Inner lists that are definitions of their own are joined** to the list they stand in, where their levels do not conflict. Some programs write them so.
+3. **One definition may belong to styles** (`outline.go`): the one that numbers headings, or whose levels each have a style of their own. See below.
+4. **The others become lists.** One that looks as HTML draws lists anyway has no class: bullets, or 1., a., i., with the same indent from each level to the next. That indent is the one that most such lists of the document have. Any other gets a class with rules for its counters, `clauses` and `outline` for the patterns that have these names, and `list-1` and so on. Definitions with the same rules share a class.
+
+**The counters are followed while the lists are laid out,** as a browser would count. Where it would come to another number than Word, the list says so, or a new one begins:
+
+- `data-continue` on a list that goes on from the one before it. A browser needs help with that for lists without a class.
+- `start` on a list that begins at another number, at any level. A list with a class has a rule for each, `ol.list-1[start="4"]`.
+- `data-no-number` on an item that is only there to hold a deeper level.
+- A number that CSS cannot count is text in front of the paragraph, with a warning: kinds of number that CSS does not have (1st, First), letters after z (Word writes bb, CSS ab), and headings that skip a level (1.1.1 with no 1.1 above it).
+
+The rest:
+
+- **The counters of all levels belong to the outermost list,** and an item sets those below it back (`counter-set`). With counters made anew by inner lists, a list could not go on with 1.3 after a paragraph.
+- **A paragraph without a number goes into the item before it** when its text stands where that of the item does. Otherwise the list ends, and goes on after it.
+- **Where the number stands** comes from the indents. The text after it begins at the indent, or at the next tab stop when the number has no room before it. The width of the number is estimated for that.
+- **An item with an indent of its own is moved with its number** by a margin on the item.
+- **"List Paragraph" is not written on items.** That an item is one says it already. What most paragraphs of items have in common, such as no space between them, is the rule `li > p:not([class])`, and the space around a list is the margin of the list.
+- **A line of "List Paragraph" that begins with a box to tick** is an item of a check list, unless it has several boxes.
+- **A bullet is the character** that its symbol font shows. Its size counts only when it differs by more than a quarter.
+
+**Numbers that belong to styles** are in the rule of the style as `--number`, and count in `number-1` to `number-9`, which belong to the body. Each style gets the number that most of its paragraphs have. HTML has no number for a single paragraph, so one with another number or none gets a style of its own, such as `normal-level-2` or `heading-1-without-number`. A number is beside the text when Word puts a tab after it, and in the text when it is followed by a space or the paragraph is centred.
+
+Known gaps: a number that is smaller than its text stands a little higher than in Word. Indents that are negative, to the left of the page, are written as they are.
+
+The numbers of 965 documents were compared with those that undocx works out: 2,964 are the same, 42 are text, and none differ. Chromium prints the same ones.
+
+## Lines across the page
+
+An empty paragraph with nothing but a border below it is an `<hr>`. They share one rule, so one that looks different from most stays a paragraph.
+
 ## Names
 
 - **A class is the style's name in lower case,** with dashes for anything but ASCII letters and digits. A name without any is `style-1`. Names that mean something of their own in this HTML, such as `page-break`, get `-style` at the end. No two styles share a class.
@@ -101,5 +137,7 @@ go test -run TestGolden -update .           # rewrite testdata after an intended
 go test -fuzz FuzzParts -fuzztime 4m -fuzzminimizetime 1s .     # the XML of the body and the styles
 go test -fuzz FuzzConvert -fuzztime 2m -fuzzminimizetime 1s .   # the file as a whole
 ```
+
+`counters_test.go` has a small browser that applies the rules of a file and counts. It gives the numbers for the documents whose labels in Word are known.
 
 Golden files show that output changed, not that it is right. A rule of its own belongs in `TestBody`, where the expected output is written by hand. `TestLinear` has documents that would take minutes if the time grew with the square of the size: add one with every new loop over content.
