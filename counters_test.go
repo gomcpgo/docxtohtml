@@ -418,3 +418,16 @@ func TestNumbers(t *testing.T) {
 		})
 	}
 }
+
+// TestBrackets checks a number with brackets one after another.
+func TestBrackets(t *testing.T) {
+	numbering := docxtest.AbstractNum(0, docxtest.Lvl(0, 1, "decimal", "((%1))", "")) + docxtest.Num(1, 0, "")
+	doc := convert(t, docxtest.New().Numbering(numbering).Body(docxtest.PNum(1, 0, "a")).Bytes())
+	got, err := shown(doc.HTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"((1)) a"}; !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q\n%s", got, want, doc.HTML)
+	}
+}

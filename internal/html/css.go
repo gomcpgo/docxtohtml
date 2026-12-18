@@ -245,7 +245,8 @@ func labelString(s string) string {
 			return sb.String() + s
 		}
 		sb.WriteString(s[:i])
-		if c := s[i-1]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c > 0x7F {
+		// What stands before it may be a "(" written already.
+		if c := sb.String()[sb.Len()-1]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c > 0x7F {
 			sb.WriteString(`\28 `)
 		} else {
 			sb.WriteByte('(')
