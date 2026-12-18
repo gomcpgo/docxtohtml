@@ -62,8 +62,9 @@ func (r *reader) tablePart(el xml.StartElement) error {
 		if t.row == nil {
 			return x.Skip()
 		}
-		depth := x.Depth() - 1
+		depth, except := x.Depth()-1, t.row.props.Except
 		t.row.props, err = wml.ReadRowProps(x)
+		t.row.props.Except = except
 		if t.row.props.Changed {
 			r.counts.changes++
 		}
@@ -71,6 +72,11 @@ func (r *reader) tablePart(el xml.StartElement) error {
 			// A deleted row is gone, with its text.
 			err, t.row = x.SkipTo(depth), nil
 		}
+	case "tblPrEx":
+		if t.row == nil {
+			return x.Skip()
+		}
+		t.row.props.Except, err = wml.ReadTableProps(x)
 	case "tc":
 		if t.row == nil {
 			return nil

@@ -33,7 +33,8 @@ var (
 	listProperties = append(strings.Fields(`--levels list-style list-style-type margin counter-reset counter-increment counter-set
 		content position inset-inline-start`), properties...)
 
-	ruleLine = regexp.MustCompile(`^((?:[.]?[a-z][a-z0-9-]*)(?:, [a-z][a-z0-9]*)*) \{ (.+) \}$`)
+	// A selector is an element, a class or both, and maybe an element in it.
+	ruleLine = regexp.MustCompile(`^((?:[a-z0-9]*(?:[.][a-z][a-z0-9-]*)?(?: [a-z][a-z0-9]*)?)(?:, [a-z0-9]*(?:[.][a-z][a-z0-9-]*)?(?: [a-z][a-z0-9]*)?)*) \{ (.+) \}$`)
 	listLine = regexp.MustCompile(`^([a-z][a-z0-9.:()="\[\], >-]*|\.[a-z0-9-]+(?:::before)?) \{ (.+) \}$`)
 	// A value has plain words, numbers, colours, and strings in which
 	// everything that could end them is an escape.

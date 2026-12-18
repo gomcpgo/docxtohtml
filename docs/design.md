@@ -124,8 +124,20 @@ Word places cells on a grid of columns, `tblGrid`, and a cell covers one or more
 - **Header rows** are the rows at the top marked to repeat on each page. They are the `thead`, as far down as no cell merges from them into the body: HTML cannot do that.
 - **Widths:** the table's own, in points or percent, and its columns as `<col>`, all from the file. A table without columns of a known width has no `colgroup`.
 - **Its place:** centred, at the end, or moved from the start by its indent.
-- **A row's height** is the least height it has. Deleted rows and cells are left out, as tracked changes are accepted.
+- **Deleted rows and cells** are left out, as tracked changes are accepted.
 - **A cell that holds only paragraphs** is written on one line with the others of its row. Lists and tables in a cell put each cell on lines of its own.
+
+**The look of a cell** is worked out in full and written as far as it differs from the rule for cells, as for paragraphs. A line or margin of the cell's own comes first, then the table's, then that of the table's style and the styles it is based on, and the default table style. A row may have properties of its own (`tblPrEx`). The outer lines of the table are those of its sides, and the lines between cells `insideH` and `insideV`. Where the lines of two cells meet, the browser draws the wider. The rule for cells has the margins of the default table style, and none without one, as in Word.
+
+These were measured in Word 16 against Chrome, where the text of each line now stands within a point:
+
+- **Word draws the shading of cells, but not that of a table** (`tblPr/shd`).
+- **The top and bottom margins of a row are the largest of its cells'.** Word puts the text of all its cells at the same height.
+- **A row's height is that of the text in it.** The top and bottom margins of the cells come on top, and half the lines above and below it. A row of an exact height has only the bottom margin on top. A height in CSS has all of them.
+- **Where a table stands** depends on the layout the document asks for. From Word 2013 (compatibility mode 15) the indent is that of the table's edge. Before, and in a document that does not say, it is that of the text in the first cell, so the table stands further out by the margin of the cell and its line.
+- **Automatic spacing** (`beforeAutospacing`) leaves no space before the first paragraph of a cell and after the last. Other spacing does.
+
+Known gaps: Word fits a table whose cells have no width (`tcW`) to their text, where the HTML takes the widths of the grid. That is 29 tables of 1,336. Word joins tables that follow each other with nothing between into one; the HTML keeps them apart.
 
 **Lists in cells.** A browser counts the numbers of a list in each cell apart: the counters end at the edge of the cell. Word counts on through the cells, and after the table. So the planner forgets where it is at each edge, and a list that goes on there begins at its number (`start`), as one would after any break of counting.
 

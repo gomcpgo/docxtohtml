@@ -8,8 +8,9 @@
 <style data-part="styles">
 p, h1, h2, h3, h4, h5, h6 { font-family: Calibri, Carlito, sans-serif; font-size: 11pt; margin-top: 0; margin-bottom: 8pt; line-height: 1.317 }
 table { border-collapse: collapse }
-td, th { padding: 0 5.4pt; vertical-align: top }
+td, th { padding: 0; padding-inline-start: 5.4pt; padding-inline-end: 5.4pt; vertical-align: top }
 th { font-weight: normal; text-align: start }
+table.borderless td, table.borderless th { border: none }
 </style>
 <style data-part="lists">
 ul, ol { margin: 0 0 8pt; padding-inline-start: 36pt; font-family: Calibri, Carlito, sans-serif; font-size: 11pt; line-height: 1.317 }
@@ -31,31 +32,31 @@ ol.list-1[start="3"] { counter-reset: list-1-1 2 }
 </head>
 <body>
 <p>Before.</p>
-<table style="width: 100%">
+<table style="width: 100%; margin-inline-start: -5.9pt">
   <colgroup><col style="width: 150pt"><col style="width: 150pt"><col style="width: 150pt"></colgroup>
   <thead>
-    <tr><th><p>Name</p></th><th><p>Kind</p></th><th><p>Notes</p></th></tr>
+    <tr><th style="background-color: #d9e2f3; border: 0.5pt solid #000000"><p>Name</p></th><th style="background-color: #d9e2f3; border: 0.5pt solid #000000"><p>Kind</p></th><th style="background-color: #d9e2f3; border: 0.5pt solid #000000"><p>Notes</p></th></tr>
   </thead>
   <tbody>
     <tr>
-      <td rowspan="2">
+      <td rowspan="2" style="border: 0.5pt solid #000000; vertical-align: middle">
         <p>Merged down</p>
       </td>
-      <td>
+      <td style="border: 0.5pt solid #000000">
         <p>Plain</p>
       </td>
-      <td>
+      <td style="border: 0.5pt solid #000000">
         <ol class="list-1">
           <li><p>One</p></li>
           <li><p>Two</p></li>
         </ol>
       </td>
     </tr>
-    <tr><td colspan="2"><p>Merged across</p></td></tr>
-    <tr style="height: 30pt">
+    <tr><td colspan="2" style="border: 0.5pt solid #000000"><p>Merged across</p></td></tr>
+    <tr style="height: 30.5pt">
       <td><p><br></p></td>
-      <td>
-        <table>
+      <td style="border: 0.5pt solid #000000">
+        <table class="borderless" style="margin-inline-start: -5.4pt">
           <colgroup><col style="width: 70pt"><col style="width: 70pt"></colgroup>
           <tbody>
             <tr><td><p>In</p></td><td><p>side</p></td></tr>
@@ -63,7 +64,7 @@ ol.list-1[start="3"] { counter-reset: list-1-1 2 }
         </table>
         <p><br></p>
       </td>
-      <td>
+      <td style="border: 0.5pt solid #000000">
         <p>Tall</p>
       </td>
     </tr>
@@ -72,7 +73,7 @@ ol.list-1[start="3"] { counter-reset: list-1-1 2 }
 <ol class="list-1" start="3">
   <li><p>Three, after the table</p></li>
 </ol>
-<table style="width: 200pt; margin-inline: auto">
+<table class="borderless" style="width: 200pt; margin-inline: auto">
   <colgroup><col style="width: 150pt"></colgroup>
   <tbody>
     <tr><td><p>Centred</p></td></tr>

@@ -10,10 +10,11 @@ import (
 
 // Style is one paragraph or character style.
 type Style struct {
-	ID, Name, Type string // Type is "paragraph" or "character"
+	ID, Name, Type string // Type is "paragraph", "character" or "table"
 	BasedOn        string
 	Para           ParaProps
 	Run            RunProps
+	Table          TableProps
 
 	merged bool // Para and Run hold what the styles it is based on say too
 	// plain is the indents without those of the list that the style is in.
@@ -27,9 +28,10 @@ type Styles struct {
 	// without one gets an empty one.
 	Normal *Style
 
-	byID map[string]*Style
-	run  RunProps // the document defaults
-	para ParaProps
+	byID  map[string]*Style
+	table *Style   // the default table style, or nil
+	run   RunProps // the document defaults
+	para  ParaProps
 
 	numbering *Numbering
 }
@@ -73,17 +75,20 @@ func ReadStyles(x *xmlstream.Reader) (*Styles, error) {
 			if st.Type == "" {
 				st.Type = "paragraph"
 			}
-			if st.Type != "paragraph" && st.Type != "character" && st.Type != "numbering" {
+			if st.Type != "paragraph" && st.Type != "character" && st.Type != "numbering" && st.Type != "table" {
 				return x.Skip()
 			}
 			err := readStyle(x, st)
 			if _, dup := s.byID[st.ID]; !dup {
 				s.byID[st.ID] = st
-				if st.Type != "numbering" {
+				if st.Type == "paragraph" || st.Type == "character" {
 					s.Order = append(s.Order, st)
 				}
-				if st.Type == "paragraph" && !found && onOff(el, "default", Off) == On {
+				switch def := onOff(el, "default", Off) == On; {
+				case st.Type == "paragraph" && !found && def:
 					s.Normal, found = st, true
+				case st.Type == "table" && s.table == nil && def:
+					s.table = st
 				}
 			}
 			return err
@@ -105,6 +110,9 @@ func readStyle(x *xmlstream.Reader, st *Style) error {
 			return err
 		case "rPr":
 			st.Run, err = ReadRunProps(x)
+			return err
+		case "tblPr":
+			st.Table, err = ReadTableProps(x)
 			return err
 		}
 		return x.Skip()
@@ -237,6 +245,22 @@ func (s *Styles) Paragraph(id string) *Style {
 	}
 	s.merge(st)
 	return st
+}
+
+// Table returns what the table style with the given ID says of its tables,
+// with what the styles it is based on say. An ID that is empty or unknown is
+// the default table style.
+func (s *Styles) Table(id string) TableProps {
+	st := s.byID[id]
+	if st == nil || st.Type != "table" || id == "" {
+		st = s.table
+	}
+	var p TableProps
+	for i := 0; st != nil && i < maxChain; i++ {
+		p.Inherit(&st.Table)
+		st = s.Base(st)
+	}
+	return p
 }
 
 // Character returns the character style with the given ID, or nil.

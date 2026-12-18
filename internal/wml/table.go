@@ -37,28 +37,99 @@ func readWidth(el xml.StartElement) Width {
 	return Width{}
 }
 
-// TableProps is what a w:tblPr element states.
+// TableProps is what a w:tblPr element states, or w:tblPrEx for one row.
 type TableProps struct {
-	Width  Width
-	Align  string // w:jc
-	Indent Opt    // w:tblInd, in twips
+	Style   string // w:tblStyle
+	Width   Width
+	Align   string // w:jc
+	Indent  Opt    // w:tblInd, in twips
+	Borders [4]Border
+	// InsideH and InsideV are the borders between rows and between columns.
+	InsideH, InsideV Border
+	Margins          [4]Opt // of the cells, in twips
 }
 
-// ReadTableProps reads a w:tblPr element whose start tag has just been read.
+// ReadTableProps reads a w:tblPr or w:tblPrEx element whose start tag has
+// just been read.
 func ReadTableProps(x *xmlstream.Reader) (TableProps, error) {
 	var p TableProps
 	err := Children(x, func(el xml.StartElement) error {
 		switch el.Name.Local {
+		case "tblStyle":
+			p.Style = Val(el)
 		case "tblW":
 			p.Width = readWidth(el)
 		case "jc":
 			p.Align = Val(el)
 		case "tblInd":
 			p.Indent = twips(el, "w")
+		case "tblBorders":
+			return Children(x, func(b xml.StartElement) error {
+				switch b.Name.Local {
+				case "insideH":
+					p.InsideH = readBorder(b)
+				case "insideV":
+					p.InsideV = readBorder(b)
+				default:
+					if side, ok := side(b); ok {
+						p.Borders[side] = readBorder(b)
+					}
+				}
+				return x.Skip()
+			})
+		case "tblCellMar":
+			return readMargins(x, &p.Margins)
 		}
 		return x.Skip()
 	})
 	return p, err
+}
+
+// Inherit fills in what p does not state from base.
+func (p *TableProps) Inherit(base *TableProps) {
+	if p.Width.Type == "" {
+		p.Width = base.Width
+	}
+	if p.Align == "" {
+		p.Align = base.Align
+	}
+	pick(&p.Indent, base.Indent)
+	for i := range p.Borders {
+		inheritBorder(&p.Borders[i], base.Borders[i])
+		pick(&p.Margins[i], base.Margins[i])
+	}
+	inheritBorder(&p.InsideH, base.InsideH)
+	inheritBorder(&p.InsideV, base.InsideV)
+}
+
+func inheritBorder(b *Border, base Border) {
+	if b.Style == "" {
+		*b = base
+	}
+}
+
+// side returns the side of a border or margin element.
+func side(el xml.StartElement) (int, bool) {
+	s, ok := map[string]int{"top": Top, "left": Start, "start": Start, "bottom": Bottom, "right": End, "end": End}[el.Name.Local]
+	return s, ok
+}
+
+// readMargins reads the cell margins of a w:tblCellMar or w:tcMar element
+// whose start tag has just been read. A margin of the type "nil" is none.
+func readMargins(x *xmlstream.Reader, m *[4]Opt) error {
+	return Children(x, func(el xml.StartElement) error {
+		if s, ok := side(el); ok {
+			switch Attr(el, "type") {
+			case "nil":
+				m[s] = Opt{Set: true}
+			case "", "dxa":
+				if n := twips(el, "w"); n.Set {
+					m[s] = Opt{V: max(n.V, 0), Set: true}
+				}
+			}
+		}
+		return x.Skip()
+	})
 }
 
 // ReadGrid reads the widths of the columns of a w:tblGrid element whose start
@@ -83,9 +154,12 @@ type RowProps struct {
 	// start.
 	Before  int
 	Height  Opt  // in twips, the least height of the row
+	Exact   bool // Height is the height of the row
 	Header  bool // repeated at the top of each page
 	Deleted bool // a tracked change
 	Changed bool // inserted, or its properties changed
+	// Except is what the table's properties are in this row (w:tblPrEx).
+	Except TableProps
 }
 
 // ReadRowProps reads a w:trPr element whose start tag has just been read.
@@ -96,7 +170,13 @@ func ReadRowProps(x *xmlstream.Reader) (RowProps, error) {
 		case "gridBefore":
 			p.Before = columns(el)
 		case "trHeight":
-			p.Height = twips(el, "val")
+			switch Attr(el, "hRule") {
+			case "auto":
+			case "exact":
+				p.Height, p.Exact = twips(el, "val"), true
+			default:
+				p.Height = twips(el, "val")
+			}
 		case "tblHeader":
 			p.Header = Bool(el) == On
 		case "del":
@@ -134,8 +214,12 @@ func readMerge(el xml.StartElement) Merge {
 type CellProps struct {
 	Span           int   // the columns of the grid it covers, from 1
 	VMerge, HMerge Merge // its part in a merge down rows and across columns
-	Deleted        bool  // a tracked change
-	Changed        bool  // inserted, merged, or its properties changed
+	Borders        [4]Border
+	Shading        Shading
+	Margins        [4]Opt // in twips
+	VAlign         string // w:vAlign
+	Deleted        bool   // a tracked change
+	Changed        bool   // inserted, merged, or its properties changed
 }
 
 // ReadCellProps reads a w:tcPr element whose start tag has just been read.
@@ -149,6 +233,19 @@ func ReadCellProps(x *xmlstream.Reader) (CellProps, error) {
 			p.VMerge = readMerge(el)
 		case "hMerge":
 			p.HMerge = readMerge(el)
+		case "tcBorders":
+			return Children(x, func(b xml.StartElement) error {
+				if side, ok := side(b); ok {
+					p.Borders[side] = readBorder(b)
+				}
+				return x.Skip()
+			})
+		case "shd":
+			p.Shading = readShading(el)
+		case "tcMar":
+			return readMargins(x, &p.Margins)
+		case "vAlign":
+			p.VAlign = Val(el)
 		case "cellDel":
 			p.Deleted, p.Changed = true, true
 		case "cellIns", "cellMerge", "tcPrChange":

@@ -235,14 +235,14 @@ func (r *reader) blocks(until int) error {
 			case "tbl":
 				r.flush()
 				r.tables = append(r.tables, &tableRead{depth: r.x.Depth(), out: r.out})
-			case "tblPr", "tblGrid", "tr", "trPr", "tc", "tcPr":
+			case "tblPr", "tblGrid", "tr", "tblPrEx", "trPr", "tc", "tcPr":
 				err = r.tablePart(el)
 			case "bookmarkStart":
 				r.bookmark(el)
 			case "altChunk":
 				r.cfg.Log.Add(WarnAltChunk, "content in another format, stored in the document, was left out")
 				err = r.x.Skip()
-			case "sectPr", "sdtPr", "sdtEndPr", "tblPrEx":
+			case "sectPr", "sdtPr", "sdtEndPr":
 				err = r.x.Skip()
 			}
 			if err != nil {

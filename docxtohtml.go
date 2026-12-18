@@ -196,5 +196,5 @@ func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return html.Write(ctx, doc, html.Config{Meta: meta, Styles: styles, Theme: theme, Fonts: fonts, MaxBytes: lim.MaxHTMLBytes, Log: s.log})
+	return html.Write(ctx, doc, html.Config{Meta: meta, Styles: styles, Theme: theme, Fonts: fonts, Mode: settings.Mode, MaxBytes: lim.MaxHTMLBytes, Log: s.log})
 }

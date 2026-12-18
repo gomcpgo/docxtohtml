@@ -38,6 +38,8 @@ type Config struct {
 	// Fonts is what the document says of its fonts, by their names in lower
 	// case.
 	Fonts map[string]wml.FontInfo
+	// Mode is the version of Word whose layout the document asks for, or 0.
+	Mode int
 	// MaxBytes caps the size of the HTML.
 	MaxBytes int64
 	Log      *diag.Log
@@ -60,8 +62,9 @@ type writer struct {
 	missing   int                         // links to bookmarks that are not there
 
 	links, marks, breaks bool   // the document has links, highlights, page breaks
-	tables               bool   // and tables
+	tables, borderless   bool   // and tables, of which some have no lines
 	pad                  string // in front of each line of the body, in a table's cells
+	cells                look   // that the rule gives every cell
 
 	// Lists, see plan.go.
 	defs       map[*[wml.Levels]wml.Level]*listDef
@@ -128,6 +131,7 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 	w.nameStyles()
 	w.styleLists(doc)
 	w.findRule(doc)
+	w.cells = cellRule(w.Styles.Table(""))
 
 	if err := w.blocks(ctx, doc.Blocks, false); err != nil {
 		return "", err
@@ -141,10 +145,11 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 }
 
 // around returns what is around the paragraph at i that bears on its look.
-// The first paragraph of a cell is the first of what it stands in.
+// The first paragraph of a cell is the first of what it stands in, and the
+// last the last.
 func (w *writer) around(blocks []model.Block, i int) place {
 	para := blocks[i].Para
-	at := place{first: i == 0}
+	at := place{first: i == 0, last: i == len(blocks)-1}
 	if i > 0 && blocks[i-1].Para != nil {
 		prev := blocks[i-1].Para
 		at.stylePrev, at.boxPrev = w.wordStyle(prev) == w.wordStyle(para), joined(prev, para)
@@ -519,7 +524,13 @@ func (w *writer) rules(sb *strings.Builder) {
 		rule("hr", w.ruleLook(w.rule))
 	}
 	if w.tables {
-		tableRules(rule)
+		rule("table", []decl{{"border-collapse", "collapse"}})
+		// A browser has a padding of its own for cells.
+		rule("td, th", append([]decl{{"padding", "0"}}, change(&look{}, &w.cells)...))
+		rule("th", []decl{{"font-weight", "normal"}, {"text-align", "start"}})
+	}
+	if w.borderless {
+		rule("table.borderless td, table.borderless th", []decl{{"border", "none"}})
 	}
 	if w.marks {
 		rule("mark", []decl{{"background-color", markColor}, {"color", "inherit"}})
