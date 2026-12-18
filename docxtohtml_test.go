@@ -58,7 +58,7 @@ func TestBody(t *testing.T) {
 		{"hidden text is left out", Para(R("a"), RPr(`<w:vanish/>`, "b"), R("c")), "<p>ac</p>\n"},
 		{"a field shows its result", Para(docxtest.Field("PAGE", R("7"))), "<p>7</p>\n"},
 		{"a page break ends a paragraph", Para(R("a"), page, R("b")), "<p>a</p>\n<div class=\"page-break\"></div>\n<p>b</p>\n"},
-		{"a table keeps its text", docxtest.Tbl(2, docxtest.Tr(docxtest.Tc("a"), docxtest.Tc("b"))), "<p>a</p>\n<p>b</p>\n"},
+
 		{"a symbol is its character", Para(`<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>`), "<p>\u2713</p>\n"},
 		{"a name is used once", Para(mark("a b"), R("x")) + Para(mark("a-b"), R("y")), "<p id=\"a-b\">x</p>\n<p id=\"a-b-2\">y</p>\n"},
 		{"a bookmark of Word is dropped", Para(mark("_GoBack"), R("x")), "<p>x</p>\n"},
@@ -157,6 +157,9 @@ func TestLinear(t *testing.T) {
 		"items":           strings.Repeat(docxtest.PNum(1, 0, "a")+docxtest.PNum(1, 2, "b"), n/5),
 		"lists":           strings.Repeat(docxtest.PNum(1, 0, "a")+docxtest.PNum(2, 1, "b")+P("c"), n/5),
 		"open fields":     Para(strings.Repeat(`<w:r><w:fldChar w:fldCharType="begin"/></w:r>`, n), R("x")),
+		"rows":            table("", []int{2000, 2000}, strings.Repeat(Tr(Tc("a"), Tc("b")), n/5)),
+		"merged down":     table("", []int{2000, 2000}, Tr(TcPr(`<w:vMerge w:val="restart"/>`, P("a")), Tc("b"))+strings.Repeat(Tr(TcPr(`<w:vMerge/>`, P("")), Tc("b")), n/5)),
+		"tables":          strings.Repeat(table("", []int{2000}, Tr(TcPr("", docxtest.PNum(1, 0, "a"))))+docxtest.PNum(1, 0, "b"), n/5),
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := docxtest.New().Styles(defaults).Numbering(legal).Body(in).Bytes()

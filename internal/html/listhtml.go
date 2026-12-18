@@ -20,7 +20,7 @@ type openItem struct {
 // newLine begins a line in the lists that are open. Each is four spaces
 // further in than the one around it.
 func (w *writer) newLine(lists, more int) {
-	w.body.WriteString("\n" + strings.Repeat(" ", 4*lists+more))
+	w.body.WriteString("\n" + w.pad + strings.Repeat(" ", 4*lists+more))
 }
 
 // child makes room for a block in the open item. The first stands on the line
@@ -70,6 +70,8 @@ func (w *writer) enter(it *item) {
 	for _, l := range it.opens {
 		if len(w.open) > 0 {
 			w.child(false)
+		} else {
+			w.body.WriteString(w.pad)
 		}
 		w.body.WriteString("<" + l.tag + l.attrs + ">")
 		w.open = append(w.open, openItem{tag: l.tag})
@@ -120,23 +122,24 @@ func (w *writer) styleLists(doc *model.Document) {
 		top, bottom int
 	}
 	var lists []ends
-	for i, b := range doc.Blocks {
-		it := w.items[b.Para]
-		if b.Para == nil || it == nil {
-			continue
+	eachPara(doc.Blocks, func(blocks []model.Block, i int) {
+		p := blocks[i].Para
+		it := w.items[p]
+		if it == nil {
+			return
 		}
-		at := w.around(doc, i)
-		before, after := spacing(&b.Para.Props, at)
+		at := w.around(blocks, i)
+		before, after := spacing(&p.Props, at)
 		if it.first {
 			lists = append(lists, ends{first: it, top: before.V})
 		}
 		if it.last {
 			lists[len(lists)-1].bottom = after.V
 		}
-		if !w.plainItem(b.Para) {
-			continue
+		if !w.plainItem(p) {
+			return
 		}
-		_, want := w.paraLooks(b.Para, at, it)
+		_, want := w.paraLooks(p, at, it)
 		for i, p := range props {
 			// The edges of a list say nothing about what is between items.
 			if p == marginTop && it.first || p == marginBottom && it.last {
@@ -144,7 +147,7 @@ func (w *writer) styleLists(doc *model.Document) {
 			}
 			values[i][want[p]]++
 		}
-	}
+	})
 	w.itemLook = w.styles[w.Styles.Normal].look
 	for i, p := range props {
 		most := w.itemLook[p]
@@ -516,11 +519,11 @@ func (w *writer) line(p *model.Paragraph) bool {
 // of them stay paragraphs.
 func (w *writer) findRule(doc *model.Document) {
 	most, best := map[string]int{}, 0
-	for _, b := range doc.Blocks {
-		if b.Para != nil && w.line(b.Para) {
-			key := css(w.ruleLook(b.Para))
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p != nil && w.line(p) {
+			key := css(w.ruleLook(p))
 			if most[key]++; most[key] > best {
-				best, w.rule = most[key], b.Para
+				best, w.rule = most[key], p
 			}
 		}
 	}

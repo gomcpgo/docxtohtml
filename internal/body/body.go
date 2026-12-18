@@ -100,6 +100,7 @@ type reader struct {
 	held  *heldPara
 	marks []string // bookmarks begun and not yet attached to anything
 
+	tables  []*tableRead // the tables that are open, the innermost last
 	lists   *lists
 	formats map[formatKey]*wml.RunProps
 	direct  map[wml.RunProps]*wml.RunProps
@@ -132,10 +133,10 @@ const (
 )
 
 type counts struct {
-	tables, pictures, notes, comments, boxes, equations, objects, sections, forms int
+	pictures, notes, comments, boxes, equations, objects, sections, forms int
 
-	hidden, changes, tabs, dropCaps, columns int
-	links, symbols                           map[string]int
+	hidden, changes, tabs, dropCaps, columns, merged int
+	links, symbols                                   map[string]int
 }
 
 // Read reads the main part from x, which must be at its start. Damage part of
@@ -147,6 +148,7 @@ func Read(x *xmlstream.Reader, cfg Config) (*model.Document, error) {
 		formats: map[formatKey]*wml.RunProps{}, direct: map[wml.RunProps]*wml.RunProps{},
 		counts: counts{links: map[string]int{}, symbols: map[string]int{}}}
 	err := r.blocks(0)
+	r.closeTables(0) // those that damage cut off
 	r.flush()
 	if err != nil {
 		if !errors.Is(err, diag.ErrDamaged) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -167,7 +169,6 @@ func (r *reader) report() {
 		what string
 		n    int
 	}{
-		{"tables, whose text is written as paragraphs", c.tables},
 		{"sections with a page setup of their own", c.sections},
 		{"pictures", c.pictures},
 		{"footnotes and endnotes", c.notes},
@@ -185,6 +186,7 @@ func (r *reader) report() {
 	log.Count(WarnTab, "tabs were written as a wide space", c.tabs)
 	log.Count(WarnDropCap, "drop caps were written as ordinary letters", c.dropCaps)
 	log.Count(WarnColumnBreak, "column breaks were dropped", c.columns)
+	log.Count(WarnMergedCell, "cells merged into the cell above them had text, which was left out as Word does not show it", c.merged)
 	for _, scheme := range sortedKeys(c.links) {
 		log.Count(WarnLink, "links of the kind "+strconv.Quote(scheme)+" were written as plain text", c.links[scheme])
 	}
@@ -203,8 +205,8 @@ func sortedKeys(m map[string]int) []string {
 }
 
 // blocks reads block-level content until the element at depth until has
-// ended, or to the end of the part when until is 0. Tables, content controls
-// and other containers are passed through.
+// ended, or to the end of the part when until is 0. Content controls and other
+// containers are passed through.
 func (r *reader) blocks(until int) error {
 	for {
 		tok, err := r.x.Token()
@@ -219,9 +221,7 @@ func (r *reader) blocks(until int) error {
 		}
 		switch el := tok.(type) {
 		case xml.EndElement:
-			if el.Name.Space == wml.NS && el.Name.Local == "tc" {
-				r.flush() // a paragraph cannot run on into another cell
-			}
+			r.closeTables(r.x.Depth())
 			if r.x.Depth() < until {
 				return nil
 			}
@@ -234,28 +234,15 @@ func (r *reader) blocks(until int) error {
 				err = r.paragraph()
 			case "tbl":
 				r.flush()
-				r.counts.tables++
-			case "trPr":
-				depth, deleted := r.x.Depth()-1, false
-				err = wml.Children(r.x, func(c xml.StartElement) error {
-					switch c.Name.Local {
-					case "del":
-						deleted = true
-						fallthrough
-					case "ins", "trPrChange":
-						r.counts.changes++
-					}
-					return r.x.Skip()
-				})
-				if err == nil && deleted {
-					err = r.x.SkipTo(depth)
-				}
+				r.tables = append(r.tables, &tableRead{depth: r.x.Depth(), out: r.out})
+			case "tblPr", "tblGrid", "tr", "trPr", "tc", "tcPr":
+				err = r.tablePart(el)
 			case "bookmarkStart":
 				r.bookmark(el)
 			case "altChunk":
 				r.cfg.Log.Add(WarnAltChunk, "content in another format, stored in the document, was left out")
 				err = r.x.Skip()
-			case "sectPr", "sdtPr", "sdtEndPr", "tblPr", "tblPrEx", "tblGrid", "tcPr":
+			case "sectPr", "sdtPr", "sdtEndPr", "tblPrEx":
 				err = r.x.Skip()
 			}
 			if err != nil {

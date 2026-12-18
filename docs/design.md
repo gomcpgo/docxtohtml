@@ -24,7 +24,7 @@ internal/wml: properties, styles, theme and font table, and what formatting
               comes out of them
 internal/body: the main part, read into the model
   v
-internal/model: the document as paragraphs and pieces of text
+internal/model: the document as paragraphs, pieces of text and tables
   v
 internal/html: the model as an HTML file
   v
@@ -113,6 +113,23 @@ The rest:
 Known gaps: a number that is smaller than its text stands a little higher than in Word. Indents that are negative, to the left of the page, are written as they are.
 
 The numbers of 965 documents were compared with those that undocx works out: 2,964 are the same, 42 are text, and none differ. Chromium prints the same ones.
+
+## Tables
+
+Word places cells on a grid of columns, `tblGrid`, and a cell covers one or more of them (`gridSpan`). A row may begin some columns in (`gridBefore`). A cell merged down is written as a cell that starts the merge and cells under it that go on with it (`vMerge`). HTML has the same idea with `colspan` and `rowspan`, so the conversion is mostly counting. `internal/body/tables.go` reads a table into the model with each cell's column and spans, and `internal/html/table.go` writes it.
+
+- **Columns are the lines where cells start or end,** not the columns of the file. Programs write many columns a few twips wide, where the edges of cells in different rows almost line up. Lines closer than an eighth of an inch are joined, unless a cell lies between them. Columns that every row begins after are left out. There are at most 63.
+- **A cell goes on with the one above** only when it covers the same columns. Otherwise it is a cell of its own, as Word shows it. The text of a cell merged away is dropped with a warning: Word keeps it in the file, but does not show it. Cells merged across with `hMerge`, an older form, become one cell with the text of each.
+- **A row that begins some columns in** gets an empty cell in front, so the cells after it stand where Word has them. A row that ends early is left short.
+- **Header rows** are the rows at the top marked to repeat on each page. They are the `thead`, as far down as no cell merges from them into the body: HTML cannot do that.
+- **Widths:** the table's own, in points or percent, and its columns as `<col>`, all from the file. A table without columns of a known width has no `colgroup`.
+- **Its place:** centred, at the end, or moved from the start by its indent.
+- **A row's height** is the least height it has. Deleted rows and cells are left out, as tracked changes are accepted.
+- **A cell that holds only paragraphs** is written on one line with the others of its row. Lists and tables in a cell put each cell on lines of its own.
+
+**Lists in cells.** A browser counts the numbers of a list in each cell apart: the counters end at the edge of the cell. Word counts on through the cells, and after the table. So the planner forgets where it is at each edge, and a list that goes on there begins at its number (`start`), as one would after any break of counting.
+
+The cells of 1,134 tables in 965 documents were compared with those of undocx: all 1,114 that were found by their text are the same. The other 20 are tables whose text the two programs read differently, such as symbol fonts and form fields.
 
 ## Lines across the page
 

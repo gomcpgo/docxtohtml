@@ -210,11 +210,11 @@ func (d *listDef) resetTo(k int) int { return d.levels[k].Start - 1 }
 // paragraphs have in common.
 func (w *writer) define(doc *model.Document) {
 	w.defs = map[*[wml.Levels]wml.Level]*listDef{}
-	for _, b := range doc.Blocks {
-		if b.Para == nil || b.Para.Number == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil || p.Number == nil {
 			continue
 		}
-		p, n := b.Para, b.Para.Number
+		n := p.Number
 		if n.Label == "" {
 			p.Number = nil // a list that only indents
 			continue
@@ -285,12 +285,11 @@ func (w *writer) define(doc *model.Document) {
 // of its own.
 func (w *writer) joinLists(doc *model.Document) {
 	var prev *model.Paragraph
-	for _, b := range doc.Blocks {
-		if b.Para == nil || b.Para.Number == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil || p.Number == nil {
 			prev = nil
 			continue
 		}
-		p := b.Para
 		if prev != nil {
 			outer, inner := w.defs[prev.Number.Levels], w.defs[p.Number.Levels]
 			if outer != inner && inner.minLevel() > outer.minLevel() && p.Number.Level <= prev.Number.Level+1 && outer.canTake(inner) {
