@@ -70,6 +70,9 @@ func (l *lists) number(props *wml.ParaProps) *model.Number {
 		l.missing++
 		return nil
 	}
+	if def.Single {
+		level = 0
+	}
 	levels := l.numbering.Levels(inst, def)
 	c := l.counters[def]
 	if c == nil {
