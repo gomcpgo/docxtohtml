@@ -79,6 +79,10 @@ type AbstractNum struct {
 	// RestartAfterBreak reports that the list starts again in each section
 	// (w15:restartNumberingAfterBreak).
 	RestartAfterBreak bool
+	// Single is a definition of one level (w:multiLevelType "singleLevel").
+	// Word counts and shows every paragraph of it on the first level,
+	// whatever level the paragraph names.
+	Single bool
 }
 
 // Override changes one level of a list for one numbering instance.
@@ -190,6 +194,8 @@ func readAbstract(x *xmlstream.Reader, a *AbstractNum) error {
 			return err
 		case "numStyleLink":
 			a.StyleLink = Val(el)
+		case "multiLevelType":
+			a.Single = Val(el) == "singleLevel"
 		}
 		return x.Skip()
 	})

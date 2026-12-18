@@ -281,6 +281,17 @@ func Fixtures() []Fixture {
 			Must: []string{"b) Four", "ii] Five", "c) Seven", "i] Eight"},
 		},
 		{
+			Name:  "list-single-level",
+			About: "a definition of one level, whose paragraphs name deeper levels: Word puts them all on the first",
+			Doc: func() *Doc {
+				return New().Numbering(`<w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="singleLevel"/>`+
+					Lvl(0, 1, "decimal", "%1.", "")+`</w:abstractNum>`+Num(1, 0, "")).
+					Body(PNum(1, 0, "One"), PNum(1, 1, "Two"), PNum(1, 2, "Three"), PNum(1, 0, "Four"))
+			},
+			Text: lines("1. One", "2. Two", "3. Three", "4. Four"),
+			Must: []string{"Two", "Three"},
+		},
+		{
 			Name:  "table-simple",
 			About: "a plain table with a header row",
 			Doc: func() *Doc {
