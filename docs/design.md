@@ -133,7 +133,7 @@ These were measured in Word 16 against Chrome, where the text of each line now s
 
 - **Word draws the shading of cells, but not that of a table** (`tblPr/shd`).
 - **The top and bottom margins of a row are the largest of its cells'.** Word puts the text of all its cells at the same height.
-- **A row's height is that of the text in it.** The top and bottom margins of the cells come on top, and half the lines above and below it. A row of an exact height has only the bottom margin on top. A height in CSS has all of them.
+- **A row's height is that of the text in it.** The top and bottom margins of the cells come on top, and half the lines above and below it, those of its cells as well as those of the table: the thickest that a cell has there. A row of an exact height has only the bottom margin on top. A height in CSS has all of them.
 - **Where a table stands** depends on the layout the document asks for. From Word 2013 (compatibility mode 15) the indent is that of the table's edge. Before, and in a document that does not say, it is that of the text in the first cell, so the table stands further out by the margin of the cell and its line.
 - **Automatic spacing** (`beforeAutospacing`) leaves no space before the first paragraph of a cell and after the last. Other spacing does.
 

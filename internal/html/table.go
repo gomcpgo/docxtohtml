@@ -141,12 +141,15 @@ type tableLook struct {
 	head  int            // the header rows
 	rows  []rowLook
 	lines bool // some cell has a line
+	// between has the thickness of the line above each row, in twips, and
+	// last that below the last row: the thickest that a cell has there.
+	between []int
 }
 
 // measure works out what a table looks like.
 func (w *writer) measure(t *model.Table) *tableLook {
 	style := w.Styles.Table(t.Props.Style)
-	tl := &tableLook{props: t.Props, rows: make([]rowLook, len(t.Rows))}
+	tl := &tableLook{props: t.Props, rows: make([]rowLook, len(t.Rows)), between: make([]int, len(t.Rows)+1)}
 	tl.props.Inherit(&style.Table)
 	parts := map[uint16]*wml.TablePart{} // what the style says of cells in the same parts
 	starts, ends := edges(t)
@@ -182,7 +185,10 @@ func (w *writer) measure(t *model.Table) *tableLook {
 		for k := range row.Cells {
 			c := &row.Cells[k]
 			edge := [4]bool{wml.Top: i == 0, wml.Bottom: i+c.RowSpan >= len(t.Rows), wml.Start: c.Col == starts[i], wml.End: c.Col+c.ColSpan == ends[i]}
-			l := w.cellLook(style, &r.props, c, &own[k], edge)
+			l, lines := w.cellLook(style, &r.props, c, &own[k], edge)
+			end := min(i+c.RowSpan, len(t.Rows))
+			tl.between[i] = max(tl.between[i], thickness(lines[wml.Top]))
+			tl.between[end] = max(tl.between[end], thickness(lines[wml.Bottom]))
 			l[paddingTop], l[paddingBottom] = length(wml.Opt{V: r.top}), length(wml.Opt{V: r.bottom})
 			tl.lines = tl.lines || l[borderTop] != "" || l[borderBottom] != "" || l[borderStart] != "" || l[borderEnd] != ""
 			r.cells[k] = l
@@ -372,20 +378,13 @@ func (w *writer) row(ctx context.Context, t *model.Table, i int, tl *tableLook, 
 	var decls []decl
 	if h := row.Props.Height.V; h > 0 {
 		// The height of a row to Word is that of the text in it. The
-		// margins of its cells and the lines between the rows come on top,
-		// but for the top margin of a row of an exact height. A height in
+		// margins of its cells and half the lines above and below it come
+		// on top, lines of the cells as well as of the table, but for the
+		// top margin and the lines of a row of an exact height. A height in
 		// CSS has all of them.
-		p := &look.props
-		above, under := p.InsideH, p.InsideH
-		if i == 0 {
-			above = p.Borders[wml.Top]
-		}
-		if i == len(t.Rows)-1 {
-			under = p.Borders[wml.Bottom]
-		}
 		h += look.bottom
 		if !row.Props.Exact {
-			h += look.top + (thickness(above)+thickness(under))/2
+			h += look.top + (tl.between[i]+tl.between[i+1])/2
 		}
 		decls = append(decls, decl{"height", points(h, 20)})
 	}
@@ -497,9 +496,10 @@ func edges(t *model.Table) (starts, ends []int) {
 // properties p in its row. own is the cell's properties with those that the
 // style gives it, and edge says which sides of the cell are those of the
 // table. A line of the cell's own comes first, then those of the parts of
-// the style it is in, then those of the table.
-func (w *writer) cellLook(style *wml.TableStyle, p *wml.TableProps, c *model.Cell, own *wml.CellProps, edge [4]bool) look {
+// the style it is in, then those of the table. It returns the lines too.
+func (w *writer) cellLook(style *wml.TableStyle, p *wml.TableProps, c *model.Cell, own *wml.CellProps, edge [4]bool) (look, [4]wml.Border) {
 	var l look
+	var lines [4]wml.Border
 	sides := [4]struct {
 		inside          wml.Border
 		border, padding prop
@@ -524,6 +524,7 @@ func (w *writer) cellLook(style *wml.TableStyle, p *wml.TableProps, c *model.Cel
 		if b.Shown() {
 			l[side.border] = w.border(b)
 		}
+		lines[s] = b
 		l[side.padding] = length(wml.Opt{V: margin(own, p, s)})
 	}
 	// Word draws the shading of cells, but not that of a table.
@@ -535,7 +536,7 @@ func (w *writer) cellLook(style *wml.TableStyle, p *wml.TableProps, c *model.Cel
 	case "bottom":
 		l[verticalAlign] = "bottom"
 	}
-	return l
+	return l, lines
 }
 
 // partLine returns the line on side s of a cell that part k of a table style
