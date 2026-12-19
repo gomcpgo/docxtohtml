@@ -40,6 +40,7 @@ const (
 	paddingBottom
 	paddingStart
 	paddingEnd
+	verticalAlign
 	breakBefore
 	breakAfter
 	breakInside
@@ -91,6 +92,7 @@ var propInfo = [nProps]struct{ name, none string }{
 	paddingBottom:    {"padding-bottom", "0"},
 	paddingStart:     {"padding-inline-start", "0"},
 	paddingEnd:       {"padding-inline-end", "0"},
+	verticalAlign:    {"vertical-align", "baseline"},
 	breakBefore:      {"break-before", "auto"},
 	breakAfter:       {"break-after", "auto"},
 	breakInside:      {"break-inside", "auto"},
@@ -243,7 +245,8 @@ func labelString(s string) string {
 			return sb.String() + s
 		}
 		sb.WriteString(s[:i])
-		if c := s[i-1]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c > 0x7F {
+		// What stands before it may be a "(" written already.
+		if c := sb.String()[sb.Len()-1]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c > 0x7F {
 			sb.WriteString(`\28 `)
 		} else {
 			sb.WriteByte('(')
@@ -408,7 +411,7 @@ func decoration(underline, strike string) string {
 
 // place says what is around a paragraph that bears on its look.
 type place struct {
-	first bool // nothing comes before it
+	first, last bool // nothing comes before it, or after it
 	// prev and next have the same style.
 	stylePrev, styleNext bool
 	// prev and next are in the same box: Word draws one around paragraphs
@@ -421,7 +424,7 @@ type place struct {
 func spacing(p *wml.ParaProps, at place) (before, after wml.Opt) {
 	before, after = p.Before, p.After
 	// Automatic spacing is that of a web page, which Word takes to be 14
-	// points, and none at the start of the text.
+	// points, and none at the start and the end of the text or a cell.
 	if p.BeforeAuto == wml.On {
 		before = wml.Opt{V: 280, Set: true}
 		if at.first {
@@ -430,6 +433,9 @@ func spacing(p *wml.ParaProps, at place) (before, after wml.Opt) {
 	}
 	if p.AfterAuto == wml.On {
 		after = wml.Opt{V: 280, Set: true}
+		if at.last {
+			after = wml.Opt{}
+		}
 	}
 	// With contextual spacing, a paragraph leaves out its own space towards
 	// one of the same style.

@@ -100,10 +100,15 @@ type reader struct {
 	held  *heldPara
 	marks []string // bookmarks begun and not yet attached to anything
 
+	tables  []*tableRead // the tables that are open, the innermost last
 	lists   *lists
 	formats map[formatKey]*wml.RunProps
 	direct  map[wml.RunProps]*wml.RunProps
-	counts  counts
+	// own is the properties that the paragraphs in the open tables state,
+	// which are worked out again with those of their cells when the table
+	// ends.
+	own    map[*model.Paragraph]wml.ParaProps
+	counts counts
 }
 
 type heldPara struct {
@@ -114,6 +119,7 @@ type heldPara struct {
 type formatKey struct {
 	style *wml.Style
 	run   *wml.RunProps
+	table *wml.TablePart
 }
 
 // piece is a part of a paragraph while it is read.
@@ -132,10 +138,10 @@ const (
 )
 
 type counts struct {
-	tables, pictures, notes, comments, boxes, equations, objects, sections, forms int
+	pictures, notes, comments, boxes, equations, objects, sections, forms int
 
-	hidden, changes, tabs, dropCaps, columns int
-	links, symbols                           map[string]int
+	hidden, changes, tabs, dropCaps, columns, merged, floats int
+	links, symbols                                           map[string]int
 }
 
 // Read reads the main part from x, which must be at its start. Damage part of
@@ -144,9 +150,10 @@ type counts struct {
 func Read(x *xmlstream.Reader, cfg Config) (*model.Document, error) {
 	doc := &model.Document{}
 	r := &reader{x: x, cfg: cfg, doc: doc, out: &doc.Blocks, lists: newLists(cfg.Numbering, cfg.Styles),
-		formats: map[formatKey]*wml.RunProps{}, direct: map[wml.RunProps]*wml.RunProps{},
+		formats: map[formatKey]*wml.RunProps{}, direct: map[wml.RunProps]*wml.RunProps{}, own: map[*model.Paragraph]wml.ParaProps{},
 		counts: counts{links: map[string]int{}, symbols: map[string]int{}}}
 	err := r.blocks(0)
+	r.closeTables(0) // those that damage cut off
 	r.flush()
 	if err != nil {
 		if !errors.Is(err, diag.ErrDamaged) && !errors.Is(err, io.ErrUnexpectedEOF) {
@@ -167,7 +174,6 @@ func (r *reader) report() {
 		what string
 		n    int
 	}{
-		{"tables, whose text is written as paragraphs", c.tables},
 		{"sections with a page setup of their own", c.sections},
 		{"pictures", c.pictures},
 		{"footnotes and endnotes", c.notes},
@@ -185,6 +191,8 @@ func (r *reader) report() {
 	log.Count(WarnTab, "tabs were written as a wide space", c.tabs)
 	log.Count(WarnDropCap, "drop caps were written as ordinary letters", c.dropCaps)
 	log.Count(WarnColumnBreak, "column breaks were dropped", c.columns)
+	log.Count(WarnMergedCell, "cells merged into the cell above them had text, which was left out as Word does not show it", c.merged)
+	log.Count(WarnFloatingTable, "floating tables were written in the text where they are anchored", c.floats)
 	for _, scheme := range sortedKeys(c.links) {
 		log.Count(WarnLink, "links of the kind "+strconv.Quote(scheme)+" were written as plain text", c.links[scheme])
 	}
@@ -203,8 +211,8 @@ func sortedKeys(m map[string]int) []string {
 }
 
 // blocks reads block-level content until the element at depth until has
-// ended, or to the end of the part when until is 0. Tables, content controls
-// and other containers are passed through.
+// ended, or to the end of the part when until is 0. Content controls and other
+// containers are passed through.
 func (r *reader) blocks(until int) error {
 	for {
 		tok, err := r.x.Token()
@@ -219,9 +227,7 @@ func (r *reader) blocks(until int) error {
 		}
 		switch el := tok.(type) {
 		case xml.EndElement:
-			if el.Name.Space == wml.NS && el.Name.Local == "tc" {
-				r.flush() // a paragraph cannot run on into another cell
-			}
+			r.closeTables(r.x.Depth())
 			if r.x.Depth() < until {
 				return nil
 			}
@@ -234,28 +240,15 @@ func (r *reader) blocks(until int) error {
 				err = r.paragraph()
 			case "tbl":
 				r.flush()
-				r.counts.tables++
-			case "trPr":
-				depth, deleted := r.x.Depth()-1, false
-				err = wml.Children(r.x, func(c xml.StartElement) error {
-					switch c.Name.Local {
-					case "del":
-						deleted = true
-						fallthrough
-					case "ins", "trPrChange":
-						r.counts.changes++
-					}
-					return r.x.Skip()
-				})
-				if err == nil && deleted {
-					err = r.x.SkipTo(depth)
-				}
+				r.tables = append(r.tables, &tableRead{depth: r.x.Depth(), out: r.out})
+			case "tblPr", "tblGrid", "tr", "tblPrEx", "trPr", "tc", "tcPr":
+				err = r.tablePart(el)
 			case "bookmarkStart":
 				r.bookmark(el)
 			case "altChunk":
 				r.cfg.Log.Add(WarnAltChunk, "content in another format, stored in the document, was left out")
 				err = r.x.Skip()
-			case "sectPr", "sdtPr", "sdtEndPr", "tblPr", "tblPrEx", "tblGrid", "tcPr":
+			case "sectPr", "sdtPr", "sdtEndPr":
 				err = r.x.Skip()
 			}
 			if err != nil {
@@ -499,12 +492,13 @@ func (r *reader) share(props wml.RunProps) *wml.RunProps {
 }
 
 // format returns the formatting of text with the given direct formatting in
-// a paragraph of a style.
-func (r *reader) format(style *wml.Style, direct *wml.RunProps) *wml.RunProps {
-	key := formatKey{style, direct}
+// a paragraph of a style, in a cell whose table's style gives it table, or
+// nil.
+func (r *reader) format(style *wml.Style, direct *wml.RunProps, table *wml.TablePart) *wml.RunProps {
+	key := formatKey{style, direct, table}
 	f := r.formats[key]
 	if f == nil {
-		resolved := r.cfg.Styles.ResolveRun(style, *direct)
+		resolved := r.cfg.Styles.ResolveRun(style, *direct, table)
 		f = &resolved
 		r.formats[key] = f
 	}
@@ -531,7 +525,7 @@ func (r *reader) shown(p *para) bool {
 	if p.run == 0 || !r.present(p) {
 		return false
 	}
-	if r.format(p.style, p.direct).Vanish == wml.On {
+	if r.format(p.style, p.direct, nil).Vanish == wml.On {
 		r.counts.hidden++
 		return false
 	}
@@ -543,7 +537,7 @@ func (r *reader) text(p *para, s string) {
 	if s == "" || !r.shown(p) {
 		return
 	}
-	f := r.format(p.style, p.direct)
+	f := r.format(p.style, p.direct, nil)
 	font := f.Ascii.Name
 	if font == "" {
 		font = f.HAnsi.Name
@@ -835,7 +829,7 @@ func (r *reader) finish(p *para) {
 		r.carry = pieces
 	case p.props.MarkDeleted:
 		r.carry = pieces
-	case r.format(p.style, r.share(p.props.Mark)).Vanish == wml.On:
+	case r.format(p.style, r.share(p.props.Mark), nil).Vanish == wml.On:
 		// Word runs a paragraph whose mark is hidden into the next one, and
 		// still counts both in their lists.
 		number := r.lists.number(&p.props)
@@ -872,30 +866,34 @@ func (r *reader) flush() {
 // emit turns a paragraph into blocks. A page break in its text ends it: what
 // follows goes on as a paragraph of its own after the break.
 func (r *reader) emit(p heldPara, pieces []piece) {
-	style, number := r.cfg.Styles.Paragraph(p.props.Style), p.number
-	props := r.cfg.Styles.ResolvePara(p.props)
+	style, number, own := r.cfg.Styles.Paragraph(p.props.Style), p.number, p.props
 	first := 0
 	for i, in := range pieces {
 		if in.brk != pageBreak {
 			continue
 		}
 		if i > first {
-			r.block(style, props, number, pieces[first:i])
+			r.block(style, own, number, pieces[first:i])
 			number = nil
 			// The rest is the same paragraph to Word, so it does not begin
 			// like a new one.
-			props.Before, props.BeforeAuto, props.FirstLine, props.PageBreakBefore = wml.Opt{Set: true}, wml.Off, wml.Opt{Set: true}, wml.Off
+			own.Before, own.BeforeAuto, own.FirstLine, own.PageBreakBefore = wml.Opt{Set: true}, wml.Off, wml.Opt{Set: true}, wml.Off
 		}
 		*r.out = append(*r.out, model.Block{})
 		first = i + 1
 	}
 	if first == 0 || first < len(pieces) {
-		r.block(style, props, number, pieces[first:])
+		r.block(style, own, number, pieces[first:])
 	}
 }
 
-func (r *reader) block(style *wml.Style, props wml.ParaProps, number *model.Number, pieces []piece) {
-	para := &model.Paragraph{Style: style, Props: props, Number: number, Mark: r.format(style, r.share(props.Mark))}
+// block writes a paragraph whose own properties are own.
+func (r *reader) block(style *wml.Style, own wml.ParaProps, number *model.Number, pieces []piece) {
+	props := r.cfg.Styles.ResolvePara(own, nil)
+	para := &model.Paragraph{Style: style, Props: props, Number: number, Mark: r.format(style, r.share(props.Mark), nil)}
+	if len(r.tables) > 0 {
+		r.own[para] = own
+	}
 	plain := r.share(wml.RunProps{})
 	for i, in := range pieces {
 		if in.brk == columnBreak {
@@ -908,7 +906,7 @@ func (r *reader) block(style *wml.Style, props wml.ParaProps, number *model.Numb
 		if in.dropCap {
 			in.Direct = plain
 		}
-		in.Format = r.format(style, in.Direct)
+		in.Format = r.format(style, in.Direct, nil)
 		para.Inlines = append(para.Inlines, in.Inline)
 	}
 	para.Marks, r.marks = r.marks, nil

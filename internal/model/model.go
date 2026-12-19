@@ -3,16 +3,84 @@
 // nothing of XML or HTML.
 package model
 
-import "github.com/gomcpgo/docxtohtml/internal/wml"
+import (
+	"iter"
+
+	"github.com/gomcpgo/docxtohtml/internal/wml"
+)
 
 // Document is the content of a document.
 type Document struct {
 	Blocks []Block
 }
 
-// Block is a paragraph, or a page break between two.
+// Block is a paragraph, a table, or a page break between two.
 type Block struct {
-	Para *Paragraph // nil for a page break
+	Para  *Paragraph
+	Table *Table
+}
+
+// Break reports whether the block is a page break.
+func (b Block) Break() bool { return b.Para == nil && b.Table == nil }
+
+// Paragraphs returns the paragraphs of blocks in the order of the text, those
+// in tables too. A nil stands between paragraphs that do not follow each other:
+// at a page break, and at the edges of tables and cells.
+func Paragraphs(blocks []Block) iter.Seq[*Paragraph] {
+	return func(yield func(*Paragraph) bool) { paragraphs(blocks, yield) }
+}
+
+func paragraphs(blocks []Block, yield func(*Paragraph) bool) bool {
+	for _, b := range blocks {
+		switch {
+		case b.Para != nil:
+			if !yield(b.Para) {
+				return false
+			}
+		case b.Table != nil:
+			if !yield(nil) {
+				return false
+			}
+			for _, row := range b.Table.Rows {
+				for _, c := range row.Cells {
+					if !paragraphs(c.Blocks, yield) || !yield(nil) {
+						return false
+					}
+				}
+			}
+		default:
+			if !yield(nil) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Table is a table, with its cells on the columns that a reader sees.
+type Table struct {
+	Props wml.TableProps
+	// Columns is the width of each column in twips, 0 where it is not known.
+	Columns []int
+	Rows    []Row
+}
+
+// Row is a row of a table. Header rows are at the top.
+type Row struct {
+	Props  wml.RowProps
+	Header bool
+	Cells  []Cell
+}
+
+// Cell is a cell of a table. A cell merged with others is in the row where
+// the merge begins, and covers the rows below as well.
+type Cell struct {
+	Col, ColSpan, RowSpan int
+	Props                 wml.CellProps
+	// Parts is the parts of its table that the cell is in, as far as the
+	// table's style goes: a bit for each (wml.CellParts).
+	Parts  uint16
+	Blocks []Block
 }
 
 // Paragraph is one paragraph.

@@ -30,6 +30,9 @@ type Settings struct {
 	EastAsia, Complex string
 	// Protected reports that the document is protected against changes.
 	Protected bool
+	// Mode is the version of Word whose layout the document asks for, 15
+	// for Word 2013 and later, or 0 when it does not say.
+	Mode int
 }
 
 // ReadSettings reads the settings part.
@@ -48,6 +51,13 @@ func ReadSettings(x *xmlstream.Reader) (Settings, error) {
 			s.EastAsia, s.Complex = Attr(el, "eastAsia"), Attr(el, "bidi")
 		case "documentProtection":
 			s.Protected = onOff(el, "enforcement", Off) == On
+		case "compat":
+			return Children(x, func(el xml.StartElement) error {
+				if el.Name.Local == "compatSetting" && Attr(el, "name") == "compatibilityMode" {
+					s.Mode = max(measure(Attr(el, "val"), 1).V, 0)
+				}
+				return x.Skip()
+			})
 		}
 		return x.Skip()
 	})

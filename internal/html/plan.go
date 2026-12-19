@@ -23,13 +23,7 @@ func (w *writer) plan(doc *model.Document) {
 	w.styleItems(doc)
 
 	p := planner{writer: w, counts: map[string]*[wml.Levels]int{}, lastOf: map[string]*wml.AbstractNum{}, byRules: map[string]string{}}
-	for _, b := range doc.Blocks {
-		if b.Para == nil {
-			p.end()
-			continue
-		}
-		p.paragraph(b.Para)
-	}
+	p.blocks(doc.Blocks)
 	p.end()
 	w.Log.Count(WarnNumber, "numbers that CSS cannot count were written as text", w.texts)
 }
@@ -65,11 +59,10 @@ const listParagraph = "list paragraph"
 func (w *writer) styleItems(doc *model.Document) {
 	others := map[*wml.Style]bool{}
 	var styles []*wml.Style
-	for _, b := range doc.Blocks {
-		if b.Para == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil {
 			continue
 		}
-		p := b.Para
 		inList := p.Number != nil && w.defs[p.Number.Levels] != w.outline || w.ticked(p) != ""
 		if !inList {
 			others[p.Style] = true
@@ -92,7 +85,7 @@ func (w *writer) unstyle(p *model.Paragraph) {
 	if !strings.EqualFold(p.Style.Name, listParagraph) {
 		return
 	}
-	run := w.Styles.ResolveRun(p.Style, wml.RunProps{})
+	run := w.Styles.ResolveRun(p.Style, wml.RunProps{}, nil)
 	if w.textLook(&run, false) == w.textLook(w.normal, false) {
 		w.wordStyles[p], p.Style = p.Style, w.Styles.Normal
 	}
@@ -172,6 +165,36 @@ type openList struct {
 	want  int  // and where the text of most of its items does
 	count int  // of the items of a list without a class
 	real  bool // the open item has content of its own
+}
+
+// blocks goes through blocks in the order of the text.
+func (p *planner) blocks(blocks []model.Block) {
+	for _, b := range blocks {
+		switch {
+		case b.Para != nil:
+			p.paragraph(b.Para)
+		case b.Table != nil:
+			p.apart()
+			for _, row := range b.Table.Rows {
+				for _, c := range row.Cells {
+					p.blocks(c.Blocks)
+					p.apart()
+				}
+			}
+		default:
+			p.end()
+		}
+	}
+}
+
+// apart ends the lists at the edge of a table or a cell. A browser counts the
+// lists inside a cell apart from those outside it, so no list goes on over
+// such an edge: one that Word counts on starts at its number instead.
+func (p *planner) apart() {
+	p.end()
+	clear(p.counts)
+	clear(p.lastOf)
+	clear(p.plain[:])
 }
 
 func (p *planner) end() {

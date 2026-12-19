@@ -38,6 +38,8 @@ type Config struct {
 	// Fonts is what the document says of its fonts, by their names in lower
 	// case.
 	Fonts map[string]wml.FontInfo
+	// Mode is the version of Word whose layout the document asks for, or 0.
+	Mode int
 	// MaxBytes caps the size of the HTML.
 	MaxBytes int64
 	Log      *diag.Log
@@ -59,7 +61,15 @@ type writer struct {
 	inlineIDs map[*model.Inline]string    // and of pieces of text
 	missing   int                         // links to bookmarks that are not there
 
-	links, marks, breaks bool // the document has links, highlights, page breaks
+	links, marks, breaks bool   // the document has links, highlights, page breaks
+	tables, borderless   bool   // and tables, of which some have no lines
+	pad                  string // in front of each line of the body, in a table's cells
+	cells                look   // that the rule gives every cell
+	tableLooks           map[*model.Table]*tableLook
+	tableClasses         map[string]*tableClass // by the ID of the style
+	classOrder           []*tableClass
+	inCell               *textRule // what the rules give paragraphs in the cell being written, or nil
+	names                namer     // the classes
 
 	// Lists, see plan.go.
 	defs       map[*[wml.Levels]wml.Level]*listDef
@@ -115,10 +125,11 @@ type script struct{ eastAsian, other bool }
 
 // Write returns the document as HTML.
 func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error) {
-	normal := cfg.Styles.ResolveRun(cfg.Styles.Normal, wml.RunProps{})
+	normal := cfg.Styles.ResolveRun(cfg.Styles.Normal, wml.RunProps{}, nil)
 	w := &writer{Config: cfg, normal: &normal,
 		styles: map[*wml.Style]*style{}, looks: map[lookKey]look{}, wanted: map[string]bool{},
-		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{}}
+		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{},
+		tableLooks: map[*model.Table]*tableLook{}, tableClasses: map[string]*tableClass{}, names: namer{}}
 	w.eastAsian = hasEastAsian(doc)
 	w.plan(doc)
 	w.survey(doc)
@@ -126,35 +137,13 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 	w.nameStyles()
 	w.styleLists(doc)
 	w.findRule(doc)
+	w.cells = cellRule(w.Styles.Table("").Table)
+	w.styleTables(doc.Blocks)
+	w.decideClasses()
 
-	for i, b := range doc.Blocks {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		if b.Para == nil {
-			w.closeLists(0)
-			w.body.WriteString("<div class=\"page-break\"></div>\n")
-			continue
-		}
-		it := w.items[b.Para]
-		if it == nil {
-			w.closeLists(0)
-		} else {
-			w.enter(it)
-		}
-		if w.isRule(b.Para) {
-			w.body.WriteString("<hr>\n")
-			continue
-		}
-		w.paragraph(b.Para, w.around(doc, i), it)
-		if it == nil {
-			w.body.WriteByte('\n')
-		}
-		if int64(w.body.Len()) > w.MaxBytes {
-			return "", w.tooLarge()
-		}
+	if err := w.blocks(ctx, doc.Blocks, false); err != nil {
+		return "", err
 	}
-	w.closeLists(0)
 	w.Log.Count(WarnBookmark, "links to places that are not in the document were written as plain text", w.missing)
 	out := w.head() + w.body.String() + "</body>\n</html>\n"
 	if int64(len(out)) > w.MaxBytes {
@@ -164,17 +153,19 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 }
 
 // around returns what is around the paragraph at i that bears on its look.
-func (w *writer) around(doc *model.Document, i int) place {
-	para := doc.Blocks[i].Para
-	at := place{first: i == 0}
-	if i > 0 && doc.Blocks[i-1].Para != nil {
-		prev := doc.Blocks[i-1].Para
+// The first paragraph of a cell is the first of what it stands in, and the
+// last the last.
+func (w *writer) around(blocks []model.Block, i int) place {
+	para := blocks[i].Para
+	at := place{first: i == 0, last: i == len(blocks)-1}
+	if i > 0 && blocks[i-1].Para != nil {
+		prev := blocks[i-1].Para
 		at.stylePrev, at.boxPrev = w.wordStyle(prev) == w.wordStyle(para), joined(prev, para)
 		_, after := spacing(&prev.Props, place{styleNext: at.stylePrev})
 		at.above = after.V
 	}
-	if i+1 < len(doc.Blocks) && doc.Blocks[i+1].Para != nil {
-		next := doc.Blocks[i+1].Para
+	if i+1 < len(blocks) && blocks[i+1].Para != nil {
+		next := blocks[i+1].Para
 		at.styleNext, at.boxNext = w.wordStyle(next) == w.wordStyle(para), joined(para, next)
 	}
 	return at
@@ -203,20 +194,19 @@ func (w *writer) survey(doc *model.Document) {
 	langs := map[string]int{}
 	rtl := 0
 	w.use(w.Styles.Normal)
-	for _, b := range doc.Blocks {
-		if b.Para == nil {
-			w.breaks = true
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil {
 			continue
 		}
-		st := w.use(b.Para.Style)
-		st.tags[level(b.Para)] = true
-		if b.Para.Props.Bidi == wml.On {
+		st := w.use(p.Style)
+		st.tags[level(p)] = true
+		if p.Props.Bidi == wml.On {
 			rtl++
 		} else {
 			rtl--
 		}
-		for i := range b.Para.Inlines {
-			in := &b.Para.Inlines[i]
+		for i := range p.Inlines {
+			in := &p.Inlines[i]
 			if in.Kind != model.Text {
 				continue
 			}
@@ -255,12 +245,12 @@ func (w *writer) survey(doc *model.Document) {
 }
 
 func hasEastAsian(doc *model.Document) bool {
-	for _, b := range doc.Blocks {
-		if b.Para == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil {
 			continue
 		}
-		for i := range b.Para.Inlines {
-			if scriptOf(b.Para.Inlines[i].Text).eastAsian {
+		for i := range p.Inlines {
+			if scriptOf(p.Inlines[i].Text).eastAsian {
 				return true
 			}
 		}
@@ -279,21 +269,21 @@ func (s *style) count(in *model.Inline) {
 // bookmark starts at. One at the start of a paragraph is the paragraph's.
 func (w *writer) nameBookmarks(doc *model.Document) {
 	names := namer{}
-	for _, b := range doc.Blocks {
-		if b.Para == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil {
 			continue
 		}
 		var own []string
-		for i := range b.Para.Inlines {
-			in := &b.Para.Inlines[i]
+		for i := range p.Inlines {
+			in := &p.Inlines[i]
 			if i == 0 || in.Kind != model.Text {
 				own = append(own, in.Marks...)
 			} else if id := w.nameBookmark(names, in.Marks); id != "" {
 				w.inlineIDs[in] = id
 			}
 		}
-		if id := w.nameBookmark(names, append(own, b.Para.Marks...)); id != "" {
-			w.paraIDs[b.Para] = id
+		if id := w.nameBookmark(names, append(own, p.Marks...)); id != "" {
+			w.paraIDs[p] = id
 		}
 	}
 }
@@ -322,7 +312,7 @@ func (w *writer) use(st *wml.Style) *style {
 	if s == nil {
 		s = &style{Style: st, run: &st.Run}
 		if st.Type == "paragraph" {
-			run := w.Styles.ResolveRun(st, wml.RunProps{})
+			run := w.Styles.ResolveRun(st, wml.RunProps{}, nil)
 			s.run = &run
 		}
 		w.styles[st] = s
@@ -355,7 +345,7 @@ func level(p *model.Paragraph) int {
 
 // nameStyles works out the class and the look of every style in use.
 func (w *writer) nameStyles() {
-	names := namer{}
+	names := w.names
 	for _, s := range w.used() {
 		s.complex = s.complexChars*2 > s.chars || s.chars == 0 && s.run.IsComplex()
 		if w.needsClass(s) {
@@ -365,7 +355,7 @@ func (w *writer) nameStyles() {
 			s.look = w.characterLook(s.run, s.complex)
 			continue
 		}
-		props := w.Styles.ResolvePara(wml.ParaProps{Style: s.ID})
+		props := w.Styles.ResolvePara(wml.ParaProps{Style: s.ID}, nil)
 		s.look = w.textLook(s.run, s.complex)
 		w.paraLook(&s.look, &props, s, fontHeight(s.run, s.complex), place{})
 		// The colour behind the text of a paragraph is written on the text.
@@ -540,6 +530,18 @@ func (w *writer) rules(sb *strings.Builder) {
 	}
 	if w.rule != nil {
 		rule("hr", w.ruleLook(w.rule))
+	}
+	if w.tables {
+		rule("table", []decl{{"border-collapse", "collapse"}})
+		// A browser has a padding of its own for cells.
+		rule("td, th", append([]decl{{"padding", "0"}}, change(&look{}, &w.cells)...))
+		rule("th", []decl{{"font-weight", "normal"}, {"text-align", "start"}})
+	}
+	if w.borderless {
+		rule("table.borderless td, table.borderless th", []decl{{"border", "none"}})
+	}
+	for _, c := range w.classOrder {
+		w.classRules(c, rule)
 	}
 	if w.marks {
 		rule("mark", []decl{{"background-color", markColor}, {"color", "inherit"}})

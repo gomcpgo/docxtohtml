@@ -171,6 +171,22 @@ var golden = []struct {
 			pStyle("LP", box("\u2612"), R(" Done")), pStyle("LP", box("\u2610"), R(" To do")), pStyle("LP", R("\u2610 Yes \u2610 No")),
 			PPr(`<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="A6A6A6"/></w:pBdr>`))
 	}},
+	{"tables", func() *docxtest.Doc {
+		cols := []int{3000, 3000, 3000}
+		shade := `<w:shd w:val="clear" w:color="auto" w:fill="D9E2F3"/>`
+		return docxtest.New().Styles(defaults+
+			`<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>`+
+			`<w:style w:type="table" w:styleId="Grid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:tblPr>`+grid+`</w:tblPr></w:style>`).
+			Numbering(docxtest.AbstractNum(0, docxtest.Lvl(0, 1, "decimal", "%1.", ""))+docxtest.Num(1, 0, "")).Body(
+			P("Before."),
+			table(`<w:tblStyle w:val="Grid"/><w:tblW w:w="5000" w:type="pct"/>`, cols,
+				TrPr(`<w:tblHeader/>`, TcPr(shade, P("Name")), TcPr(shade, P("Kind")), TcPr(shade, P("Notes"))),
+				Tr(TcPr(`<w:vMerge w:val="restart"/><w:vAlign w:val="center"/>`, P("Merged down")), Tc("Plain"), TcPr("", docxtest.PNum(1, 0, "One"), docxtest.PNum(1, 0, "Two"))),
+				Tr(TcPr(`<w:vMerge/>`, P("")), TcPr(`<w:gridSpan w:val="2"/>`, P("Merged across"))),
+				TrPr(`<w:gridBefore w:val="1"/><w:trHeight w:val="600"/>`, TcPr("", table("", []int{1400, 1400}, Tr(Tc("In"), Tc("side"))), P("")), Tc("Tall"))),
+			docxtest.PNum(1, 0, "Three, after the table"),
+			table(`<w:tblW w:w="4000" w:type="dxa"/><w:jc w:val="center"/>`, cols[:1], Tr(Tc("Centred"))))
+	}},
 	{"numbered-styles", func() *docxtest.Doc {
 		return docxtest.New().Styles(defaults+
 			Style("H1", "heading 1", "Normal", `<w:keepNext/><w:numPr><w:numId w:val="1"/></w:numPr><w:outlineLvl w:val="0"/>`, `<w:b/><w:sz w:val="32"/>`)+

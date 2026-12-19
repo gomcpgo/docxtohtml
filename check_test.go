@@ -13,28 +13,34 @@ import (
 // The elements, attributes and properties that the HTML may have. A name that
 // is not here has to be added on purpose.
 var (
-	elements   = strings.Fields("html head meta title style body p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol li input hr")
-	blocks     = strings.Fields("p h1 h2 h3 h4 h5 h6 div ul ol hr")
+	elements = strings.Fields(`html head meta title style body p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol
+		li input hr table colgroup col thead tbody tr td th`)
+	blocks = strings.Fields("p h1 h2 h3 h4 h5 h6 div ul ol hr table")
+	// The elements of a table, with the one each stands in.
+	tableParts = map[string]string{"colgroup": "table", "thead": "table", "tbody": "table", "col": "colgroup", "tr": "thead tbody", "td": "tr", "th": "tr"}
 	attributes = strings.Fields(`lang dir charset name content id class style href data-part data-word-margin-top
 		data-word-margin-bottom data-word-contextual-spacing data-word-line-height data-word-widow-control
-		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline
-		start type data-continue data-no-number checked`)
+		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline data-word-float
+		start type data-continue data-no-number checked colspan rowspan`)
 	properties = strings.Fields(`font-family font-size font-weight font-style font-variant text-transform color
 		letter-spacing text-decoration background-color text-align margin-top margin-bottom margin-inline-start
 		margin-inline-end text-indent line-height border border-top border-bottom border-inline-start
 		border-inline-end padding padding-top padding-bottom padding-inline-start padding-inline-end break-before
 		break-after break-inside --name --word-based-on --word-margin-top --word-margin-bottom
 		--word-contextual-spacing --word-line-height --word-widow-control --word-border-between --word-tabs
-		--word-outline-level --number`)
+		--word-outline-level --number width height margin-inline vertical-align`)
 	// Those of the rules for lists and numbers.
 	listProperties = append(strings.Fields(`--levels list-style list-style-type margin counter-reset counter-increment counter-set
 		content position inset-inline-start`), properties...)
 
-	ruleLine = regexp.MustCompile(`^((?:[.]?[a-z][a-z0-9-]*)(?:, h[1-6])*) \{ (.+) \}$`)
+	// A selector is an element, a class or both, and maybe an element in it;
+	// or the cells of the rows of a class of tables, or paragraphs in them.
+	selector = `(?:table[.][a-z][a-z0-9-]* > (?:[*]|tbody) > tr(?::nth-child\((?:odd|even)\))? > t[dh](?: > p)?|[a-z0-9]*(?:[.][a-z][a-z0-9-]*)?(?: [a-z][a-z0-9]*)?)`
+	ruleLine = regexp.MustCompile(`^(` + selector + `(?:, ` + selector + `)*) \{ (.+) \}$`)
 	listLine = regexp.MustCompile(`^([a-z][a-z0-9.:()="\[\], >-]*|\.[a-z0-9-]+(?:::before)?) \{ (.+) \}$`)
 	// A value has plain words, numbers, colours, and strings in which
 	// everything that could end them is an escape.
-	cssValue = regexp.MustCompile(`^(?:[a-zA-Z0-9#., +-]|counter\([a-z0-9-]+(?:, [a-z-]+)?\)|"(?:[^"\\<>;{}]|\\[0-9a-f]+ )*"|'(?:[^'\\<>;{}]|\\[0-9a-f]+ )*')+$`)
+	cssValue = regexp.MustCompile(`^(?:[a-zA-Z0-9#.,% +-]|counter\([a-z0-9-]+(?:, [a-z-]+)?\)|"(?:[^"\\<>;{}]|\\[0-9a-f]+ )*"|'(?:[^'\\<>;{}]|\\[0-9a-f]+ )*')+$`)
 )
 
 // verify checks that a file has only what it may have, that its elements are
@@ -45,7 +51,7 @@ func verify(html string) error {
 		return errors.New("no doctype")
 	}
 	d := xml.NewDecoder(strings.NewReader(html[len(start):]))
-	d.Strict, d.AutoClose, d.Entity = false, []string{"meta", "br", "input", "hr"}, map[string]string{"nbsp": "\u00A0", "emsp": "\u2003", "shy": "\u00AD"}
+	d.Strict, d.AutoClose, d.Entity = false, []string{"meta", "br", "input", "hr", "col"}, map[string]string{"nbsp": "\u00A0", "emsp": "\u2003", "shy": "\u00AD"}
 	ids, classes, rules := map[string]bool{}, map[string]bool{}, map[string]bool{"page-break": true}
 	part := ""
 	var open, targets []string
@@ -67,13 +73,17 @@ func verify(html string) error {
 			if len(open) > 0 {
 				parent = open[len(open)-1]
 			}
-			if slices.Contains(blocks, name) && parent != "body" && (parent != "li" || name == "div" || name == "hr") {
+			inCell := parent == "td" || parent == "th"
+			if slices.Contains(blocks, name) && parent != "body" && !inCell && (parent != "li" || name == "div" || name == "hr") {
+				return fmt.Errorf("%s inside %v", name, open)
+			}
+			if in, ok := tableParts[name]; ok && !slices.Contains(strings.Fields(in), parent) {
 				return fmt.Errorf("%s inside %v", name, open)
 			}
 			if (name == "li") != (parent == "ul" || parent == "ol") {
 				return fmt.Errorf("%s inside %v", name, open)
 			}
-			if !slices.Contains([]string{"span", "ul", "ol", "li"}, name) && slices.Contains(open, name) {
+			if !slices.Contains([]string{"span", "ul", "ol", "li", "table", "tbody", "thead", "tr", "td", "th", "colgroup"}, name) && slices.Contains(open, name) {
 				return fmt.Errorf("%s inside itself: %v", name, open)
 			}
 			open = append(open, name)
@@ -113,6 +123,8 @@ func verify(html string) error {
 						m, allowed = listLine.FindStringSubmatch(line), listProperties
 					} else if strings.HasPrefix(line, "hr {") {
 						allowed = append(allowed, "margin")
+					} else if strings.HasPrefix(line, "table {") {
+						allowed = append(allowed, "border-collapse")
 					}
 					if m == nil {
 						return fmt.Errorf("rule %s", line)

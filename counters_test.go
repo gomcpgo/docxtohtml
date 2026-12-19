@@ -32,7 +32,7 @@ type cssRule struct {
 	decls  map[string]string
 }
 
-var compound = regexp.MustCompile(`^([a-z][a-z0-9]*)?((?:\.[a-z0-9-]+)*)((?:\[[^\]]+\]|:not\(\[[^\]]+\]\)|:where\(:not\(\[[^\]]+\]\)\))*)$`)
+var compound = regexp.MustCompile(`^([a-z][a-z0-9]*|\*)?((?:\.[a-z0-9-]+)*)((?:\[[^\]]+\]|:not\(\[[^\]]+\]\)|:where\(:not\(\[[^\]]+\]\)\)|:nth-child\((?:odd|even)\))*)$`)
 
 func parseRules(css string) ([]cssRule, error) {
 	var out []cssRule
@@ -62,10 +62,10 @@ func parseRules(css string) ([]cssRule, error) {
 				if m == nil {
 					return nil, fmt.Errorf("selector %s", sel)
 				}
-				if m[1] != "" {
+				if m[1] != "" && m[1] != "*" {
 					r.weight++
 				}
-				r.weight += 100 * (strings.Count(m[2], ".") + strings.Count(strings.ReplaceAll(m[3], ":where(:not([type]))", ""), "["))
+				r.weight += 100 * (strings.Count(m[2], ".") + strings.Count(strings.ReplaceAll(m[3], ":where(:not([type]))", ""), "[") + strings.Count(m[3], ":nth-child"))
 				r.parts = append(r.parts, p)
 			}
 			out = append(out, r)
@@ -76,8 +76,22 @@ func parseRules(css string) ([]cssRule, error) {
 
 func (n *node) is(part string) bool {
 	m := compound.FindStringSubmatch(part)
-	if m[1] != "" && m[1] != n.name {
+	if m[1] != "" && m[1] != "*" && m[1] != n.name {
 		return false
+	}
+	if odd := strings.Contains(m[3], ":nth-child(odd)"); odd || strings.Contains(m[3], ":nth-child(even)") {
+		at := 0
+		for _, c := range n.parent.children {
+			if c.name != "" {
+				at++
+			}
+			if c == n {
+				break
+			}
+		}
+		if at%2 == 1 != odd {
+			return false
+		}
 	}
 	for _, c := range strings.Split(m[2], ".")[1:] {
 		if n.attrs["class"] != c {
@@ -416,5 +430,18 @@ func TestNumbers(t *testing.T) {
 				t.Errorf("got  %q\nwant %q\n%s", got, want, doc.HTML)
 			}
 		})
+	}
+}
+
+// TestBrackets checks a number with brackets one after another.
+func TestBrackets(t *testing.T) {
+	numbering := docxtest.AbstractNum(0, docxtest.Lvl(0, 1, "decimal", "((%1))", "")) + docxtest.Num(1, 0, "")
+	doc := convert(t, docxtest.New().Numbering(numbering).Body(docxtest.PNum(1, 0, "a")).Bytes())
+	got, err := shown(doc.HTML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"((1)) a"}; !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q\n%s", got, want, doc.HTML)
 	}
 }

@@ -210,11 +210,11 @@ func (d *listDef) resetTo(k int) int { return d.levels[k].Start - 1 }
 // paragraphs have in common.
 func (w *writer) define(doc *model.Document) {
 	w.defs = map[*[wml.Levels]wml.Level]*listDef{}
-	for _, b := range doc.Blocks {
-		if b.Para == nil || b.Para.Number == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil || p.Number == nil {
 			continue
 		}
-		p, n := b.Para, b.Para.Number
+		n := p.Number
 		if n.Label == "" {
 			p.Number = nil // a list that only indents
 			continue
@@ -261,7 +261,7 @@ func (w *writer) define(doc *model.Document) {
 				if u.kind = cssKinds[d.levels[k].Format]; d.levels[k].Format == "bullet" {
 					u.kind = "bullet"
 				}
-				u.format = ptr(w.Styles.ResolveRun(w.Styles.Normal, d.levels[k].Run))
+				u.format = ptr(w.Styles.ResolveRun(w.Styles.Normal, d.levels[k].Run, nil))
 				continue
 			}
 			most := 0
@@ -285,12 +285,11 @@ func (w *writer) define(doc *model.Document) {
 // of its own.
 func (w *writer) joinLists(doc *model.Document) {
 	var prev *model.Paragraph
-	for _, b := range doc.Blocks {
-		if b.Para == nil || b.Para.Number == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil || p.Number == nil {
 			prev = nil
 			continue
 		}
-		p := b.Para
 		if prev != nil {
 			outer, inner := w.defs[prev.Number.Levels], w.defs[p.Number.Levels]
 			if outer != inner && inner.minLevel() > outer.minLevel() && p.Number.Level <= prev.Number.Level+1 && outer.canTake(inner) {
@@ -357,7 +356,7 @@ func (d *listDef) countsAt(n *model.Number, k int) bool {
 // labelFormat returns the formatting of the number of a paragraph: that of
 // its mark, and on top what the level says.
 func (w *writer) labelFormat(p *model.Paragraph, lv *wml.Level) *wml.RunProps {
-	f := w.Styles.ResolveRun(p.Style, lv.Run.Over(&p.Props.Mark))
+	f := lv.Run.Over(p.Mark)
 	if lv.Format == "bullet" {
 		// The bullet is an ordinary character now.
 		f.Ascii, f.HAnsi, f.EastAsia, f.Complex = w.normal.Ascii, w.normal.HAnsi, w.normal.EastAsia, w.normal.Complex

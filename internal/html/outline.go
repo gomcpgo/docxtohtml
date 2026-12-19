@@ -29,19 +29,19 @@ func (w *writer) numberStyles(doc *model.Document) {
 	}
 	// A level above the first number of the document has no number itself, and
 	// Word counts it as if it had.
-	for _, b := range doc.Blocks {
-		if b.Para != nil && b.Para.Number != nil && w.defs[b.Para.Number.Levels] == d {
-			copy(counts[:b.Para.Number.Level], b.Para.Number.Counts[:])
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p != nil && p.Number != nil && w.defs[p.Number.Levels] == d {
+			copy(counts[:p.Number.Level], p.Number.Counts[:])
 			break
 		}
 	}
 	d.from = counts
 	uses := map[*wml.Style]map[int]int{}
-	for _, b := range doc.Blocks {
-		if b.Para == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil {
 			continue
 		}
-		p, n := b.Para, b.Para.Number
+		n := p.Number
 		if n != nil && w.defs[n.Levels] == d {
 			k := n.Level
 			ok := d.shows(n)
@@ -77,8 +77,7 @@ func (w *writer) numberStyles(doc *model.Document) {
 	}
 	variants := map[variant]*wml.Style{}
 	own := map[*wml.Style]bool{}
-	for _, b := range doc.Blocks {
-		p := b.Para
+	for p := range model.Paragraphs(doc.Blocks) {
 		if p == nil || len(uses[p.Style]) == 1 && uses[p.Style][0] > 0 {
 			continue // a style without numbers
 		}
@@ -136,11 +135,11 @@ func (w *writer) findOutline(doc *model.Document) *listDef {
 		styles          [wml.Levels][]*wml.Style
 	}
 	counts := map[*listDef]*count{}
-	for _, b := range doc.Blocks {
-		if b.Para == nil || b.Para.Number == nil {
+	for p := range model.Paragraphs(doc.Blocks) {
+		if p == nil || p.Number == nil {
 			continue
 		}
-		p, n := b.Para, b.Para.Number
+		n := p.Number
 		d := w.defs[n.Levels]
 		c := counts[d]
 		if c == nil {
