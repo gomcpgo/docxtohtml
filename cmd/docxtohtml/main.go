@@ -2,8 +2,8 @@
 //
 //	docxtohtml in.docx -o folder
 //
-// It writes folder/index.html, and what was dropped or approximated to the
-// standard error.
+// It writes folder/index.html, the pictures to folder/media, and what was
+// dropped or approximated to the standard error.
 package main
 
 import (
@@ -59,6 +59,16 @@ func run(ctx context.Context, in, out string) error {
 	}
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
+	}
+	if len(doc.Media) > 0 {
+		if err := os.MkdirAll(filepath.Join(out, "media"), 0o755); err != nil {
+			return err
+		}
+	}
+	for _, m := range doc.Media {
+		if err := os.WriteFile(filepath.Join(out, "media", m.Name), m.Data, 0o644); err != nil {
+			return err
+		}
 	}
 	return os.WriteFile(filepath.Join(out, "index.html"), []byte(doc.HTML), 0o644)
 }

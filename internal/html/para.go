@@ -17,6 +17,8 @@ type element struct{ tag, attrs string }
 type segment struct {
 	text   string
 	br     bool
+	img    string // the markup of a picture
+	skip   bool   // a picture that is left out
 	within []element
 	// drawn says that white space shows, since it is underlined or coloured.
 	drawn bool
@@ -49,8 +51,9 @@ func (w *writer) paraLooks(p *model.Paragraph, at place, it *item) (have, want l
 	return have, want
 }
 
-// paragraph writes a paragraph, which is in a list when it has an item.
-func (w *writer) paragraph(p *model.Paragraph, at place, it *item) {
+// paragraph writes a paragraph, which is in a list when it has an item. The
+// element is that of its outline level, or else tag.
+func (w *writer) paragraph(p *model.Paragraph, at place, it *item, tag string) {
 	s := w.styles[p.Style]
 	have, want := w.paraLooks(p, at, it)
 	if it != nil {
@@ -64,7 +67,9 @@ func (w *writer) paragraph(p *model.Paragraph, at place, it *item) {
 	lang := w.paragraphLang(p)
 
 	n := level(p)
-	tag := tagName(n)
+	if tag == "" {
+		tag = tagName(n)
+	}
 	w.body.WriteString("<" + tag + attribute("id", w.paraIDs[p]))
 	if !w.owns(s, n) {
 		w.body.WriteString(attribute("class", s.class))
@@ -89,9 +94,17 @@ func (w *writer) paragraph(p *model.Paragraph, at place, it *item) {
 			w.format(seg, in, s, want[fontSize], dirs[i], lang)
 			continue
 		}
-		// A break has no look, and stays inside what is around it, but for a
-		// piece that has an id, which can be there once only.
-		seg.br = true
+		// A break or a picture has no look, and stays inside what is around
+		// it, but for a piece that has an id, which can be there once only.
+		switch {
+		case in.Kind == model.LineBreak:
+			seg.br = true
+		case in.Picture.Src == "":
+			seg.skip = true
+			continue
+		default:
+			seg.img = image(in.Picture)
+		}
 		if i > 0 {
 			for _, e := range segments[i-1].within {
 				if strings.HasPrefix(e.attrs, " id=") {
@@ -103,7 +116,7 @@ func (w *writer) paragraph(p *model.Paragraph, at place, it *item) {
 	}
 	// What ends before a break does not go on over it.
 	for i := len(segments) - 1; i >= 0; i-- {
-		if !segments[i].br {
+		if !segments[i].br && segments[i].img == "" {
 			continue
 		}
 		var next []element
@@ -313,6 +326,9 @@ func (w *writer) format(seg *segment, in *model.Inline, s *style, size, dir, lan
 	case wml.VertSubscript:
 		seg.within = append(seg.within, element{"sub", ""})
 	}
+	if in.Field != "" {
+		seg.within = append(seg.within, element{"span", attribute("data-field", in.Field)})
+	}
 	seg.drawn = want[textDecoration] != "" || want[textBackground] != ""
 }
 
@@ -359,8 +375,11 @@ func (w *writer) text(segments []segment) {
 			open = open[:len(open)-1]
 		}
 	}
-	lineStart := true
+	lineStart, ended := true, true // the last thing written is a line break
 	for i, seg := range segments {
+		if seg.skip {
+			continue
+		}
 		same := 0
 		for same < len(open) && same < len(seg.within) && open[same] == seg.within[same] {
 			same++
@@ -372,7 +391,13 @@ func (w *writer) text(segments []segment) {
 		}
 		if seg.br {
 			out.WriteString("<br>")
-			lineStart = true
+			lineStart, ended = true, true
+			continue
+		}
+		ended = false
+		if seg.img != "" {
+			out.WriteString(seg.img)
+			lineStart = false
 			continue
 		}
 		// What comes after this piece matters to a space at its end.
@@ -385,7 +410,7 @@ func (w *writer) text(segments []segment) {
 	end(0)
 	// A browser does not show the last line break of a paragraph, and gives a
 	// paragraph with nothing in it no height.
-	if n := len(segments); n == 0 || segments[n-1].br {
+	if ended {
 		out.WriteString("<br>")
 	}
 }

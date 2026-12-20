@@ -12,6 +12,29 @@ import (
 // Document is the content of a document.
 type Document struct {
 	Blocks []Block
+	// Sections is the sections in order, at least one. Each ends before the
+	// block at its End, and the last at the end of Blocks.
+	Sections []Section
+}
+
+// Section is a part of the document with a page setup of its own.
+type Section struct {
+	wml.Section
+	End int
+	// Header and Footer are what the section shows at the top and the
+	// bottom of its pages.
+	Header, Footer Headers
+}
+
+// Headers is the headers or footers of the pages of a section: of most
+// pages, of its first page and of even pages, in the order of wml.PageKinds.
+// A first or even one that is nil is that of most pages, and a nil one of
+// most pages is none.
+type Headers [3]*Header
+
+// Header is a header or footer.
+type Header struct {
+	Blocks []Block
 }
 
 // Block is a paragraph, a table, or a page break between two.
@@ -119,6 +142,7 @@ type InlineKind int
 const (
 	Text InlineKind = iota
 	LineBreak
+	Picture
 )
 
 // Inline is a piece of a paragraph.
@@ -131,6 +155,29 @@ type Inline struct {
 	Link           Link
 	// Marks is the bookmarks that start here.
 	Marks []string
+	// Field is "page" or "pages" in the page number or the page count that
+	// Word last showed, or "".
+	Field string
+	// Picture is the picture of a piece of kind Picture.
+	Picture *Image
+}
+
+// Image is a picture in the text.
+type Image struct {
+	// Part is the part of the package that holds it, and Link the address
+	// of one outside the package, which is never fetched.
+	Part, Link string
+	// Width and Height are its size in EMU, 0 where it is not known.
+	Width, Height int
+	Alt           string
+	// Crop is how much is cut off its left, top, right and bottom, in
+	// percent, or "".
+	Crop string
+	// Float is where a floating picture stands, as name=value, or "".
+	Float string
+	// Src is where the HTML finds it, set once it is read: "media/" and a
+	// name. A picture without one is left out.
+	Src string
 }
 
 // Link is where text links to: an address, or else a bookmark of the

@@ -163,6 +163,39 @@ Tables in Word's own styles (Grid Table 1 and 4, Light Shading, Medium Shading 2
 
 The cells of 1,134 tables in 965 documents were compared with those of undocx: all 1,114 that were found by their text are the same. The other 20 are tables whose text the two programs read differently, such as symbol fonts and form fields.
 
+## Pages
+
+Each section of Word has a page setup of its own (`sectPr`): the last one stands at the end of the body, and each other one in the paragraph that ends its section. `internal/html/pages.go` writes them.
+
+- **The setup of the first section is the plain `@page` rule.** A paper that CSS has a name for (A3, A4, A5, letter, legal) is written by its name, with `landscape` where it is turned, and any other in points. The margins are those of the paper, not start and end. The distances of headers and footers from the edge are `--header-distance` and `--footer-distance`, left out where they are 1.25cm, which HTML takes without them. What the file does not say is not written.
+- **Another setup is a named page,** and the sections that have it stand in a `<section>` of that class. The name is `landscape` or `portrait` where the orientation differs from the first section's, and `page-setup` otherwise. Sections with the same setup share the name.
+- **Sections next to each other with the same setup are joined.** One that begins on a new page then begins after a page break, and a continuous one goes on. A section of its own always begins on a new page in HTML, also where Word goes on with another margin on the same page.
+- **A browser counts the lists in a section apart,** as in a cell, so the planner forgets where it is at each edge of a `<section>`.
+- **Columns** are written as one column, and page numbers that start anew or are not in digits as plain ones. Each has a warning.
+
+## Headers and footers
+
+A section names the parts of its headers and footers for most pages, its first page and even pages (`headerReference`). `headers.go` reads each part once, by the same reader as the body, with the links of its own relationships, and works out what each section shows. `internal/html/pages.go` writes them.
+
+- **What Word shows:** a section that names no part for a kind of page shows that of the section before it. The first page has its own only where the section says so (`titlePg`), and even pages only where the document does (`evenAndOddHeaders`). One that no section names is then none, which matters only where most pages have one. A first or even one that is the same as that of most pages is not written.
+- **Parts that are the same are one.** Some programs write a part for each kind of page and each section, with the same content. Parts whose content and relationships are the same, up to 1 MiB, are read as one, so they compare equal.
+- **A header of empty paragraphs is none.** Word wants a paragraph in every header, so that is how it stores an empty one.
+- **The body has the headers of the first section,** at its start. In HTML a section without headers of its own shows those of the body, but for the first page, which is the body's only. In Word it shows those of the section before it. So a section that shows others than the body would give it has its own, written at the start of its `<section>`, which gets a named page for it even with the setup of the first section. These are all its headers or footers, and one for most pages that is none is written empty.
+- **Page numbers and counts** (`PAGE`, `NUMPAGES`) are `<span data-field>` with the number Word last showed, inside the formatting of the text around them.
+- **Their content is written as the body's,** so the styles, lists and tables in them are planned with the rest. A browser counts the lists in each apart.
+
+## Pictures
+
+A picture is a `w:drawing` of DrawingML, or a `w:pict` of the older VML, in a run. `internal/body/drawing.go` reads it, `media.go` reads its bytes, and `internal/html/image.go` writes it.
+
+- **A picture is an `img` in the text,** `src="media/imageN.ext"`, with the alt text of the drawing and its size in points. A paragraph that holds nothing but a picture is a `<figure>` in the body and in sections, and the next paragraph, where its style is Caption, is its `<figcaption>`. In a cell or a header it stays a paragraph, as HTML has no figure there.
+- **The files are returned, not written,** in `Document.Media`, which the command writes to `media/`. Names are made here and never taken from the file. The kind of a file is found from its first bytes, not from its name or content type. Parts with the same bytes are one file, and a part that is not a picture is left out with a warning.
+- **EMF and WMF are returned as they are,** with a warning, as no browser shows them. Turning them into another format is not for this package.
+- **A picture outside the file is never fetched.** Its address is in a warning, and the picture is left out.
+- **A floating picture stands in the text where it is anchored,** with a warning. Where Word places it, and how text goes around it, are kept as `data-word-float`, as name=value: the edge each axis is measured from, the offset in points or the alignment, and the wrap.
+- **A crop is not drawn.** The picture is shown whole, and the crop is kept as `data-word-crop`, the share cut off the left, top, right and bottom.
+- **Charts and diagrams** are counted as objects, not pictures, and left out with a warning.
+
 ## Lines across the page
 
 An empty paragraph with nothing but a border below it is an `<hr>`. They share one rule, so one that looks different from most stays a paragraph.

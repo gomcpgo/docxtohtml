@@ -112,7 +112,7 @@ func (l *lists) number(props *wml.ParaProps) *model.Number {
 	}
 	c.use(level, levels)
 	it := &model.Number{List: def, Levels: levels, Level: level, Counts: c.count, Label: l.label(c, levels, level), FromStyle: fromStyle}
-	if props.SectionEnd && def.RestartAfterBreak {
+	if props.Section != nil && def.RestartAfterBreak {
 		*c = counters{def: def}
 	}
 	if !defined {
