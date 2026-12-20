@@ -133,6 +133,12 @@ func TestHeaders(t *testing.T) {
 		{"parts that are the same are one", false, func(d *docxtest.Doc) (string, string) {
 			return P("a"), sectPr(11906, 16838, ref("footer", "default", d.Footer(P("Foot")))+ref("footer", "first", d.Footer(P("Foot")))+a4+`<w:titlePg/>`)
 		}, "<footer hidden>\n  <p>Foot</p>\n</footer>\n<p>a</p>\n<p>c</p>\n"},
+		{"parts with the same content are one", false, func(d *docxtest.Doc) (string, string) {
+			// Word marks each paragraph with the session that changed it.
+			again := func() string { return d.Footer(`<w:p w:rsidR="00AB12CD">` + R("Foot") + `</w:p>`) }
+			first := ref("footer", "default", d.Footer(P("Foot"))) + ref("footer", "first", again()) + a4 + `<w:titlePg/>`
+			return ends(sectPr(11906, 16838, first), "a"), sectPr(11906, 16838, ref("footer", "default", again())+a4)
+		}, "<footer hidden>\n  <p>Foot</p>\n</footer>\n<p>a</p>\n<div class=\"page-break\"></div>\n<p>c</p>\n"},
 		{"a header of empty paragraphs is none", false, func(d *docxtest.Doc) (string, string) {
 			return P("a"), sectPr(11906, 16838, ref("header", "default", d.Header(P("Head")))+ref("header", "first", d.Header(`<w:p/>`))+a4+`<w:titlePg/>`)
 		}, "<header hidden>\n  <p>Head</p>\n</header>\n<header data-page=\"first\" hidden></header>\n<p>a</p>\n<p>c</p>\n"},

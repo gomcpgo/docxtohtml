@@ -18,6 +18,7 @@ type segment struct {
 	text   string
 	br     bool
 	img    string // the markup of a picture
+	linked bool   // a picture in a link of its own
 	skip   bool   // a picture that is left out
 	within []element
 	// drawn says that white space shows, since it is underlined or coloured.
@@ -113,6 +114,20 @@ func (w *writer) paragraph(p *model.Paragraph, at place, it *item, tag string) {
 				seg.within = append(seg.within, e)
 			}
 		}
+		// A picture is in its own link, which is outermost, and not in that of
+		// the text before it.
+		if seg.img != "" {
+			a := element{"a", attribute("href", w.href(in.Link))}
+			inLink := len(seg.within) > 0 && seg.within[0].tag == "a"
+			sameLink := inLink && (seg.within[0] == a || strings.HasPrefix(seg.within[0].attrs, a.attrs+" "))
+			seg.linked = a.attrs != ""
+			switch {
+			case seg.linked && !sameLink:
+				seg.within = []element{a}
+			case !seg.linked && inLink:
+				seg.within = nil
+			}
+		}
 	}
 	// What ends before a break does not go on over it.
 	for i := len(segments) - 1; i >= 0; i-- {
@@ -126,6 +141,9 @@ func (w *writer) paragraph(p *model.Paragraph, at place, it *item, tag string) {
 		n := 0
 		for n < len(next) && n < len(segments[i].within) && next[n] == segments[i].within[n] {
 			n++
+		}
+		if segments[i].linked {
+			n = max(n, 1)
 		}
 		segments[i].within = segments[i].within[:n]
 	}
