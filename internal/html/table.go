@@ -18,6 +18,9 @@ func (w *writer) blocks(ctx context.Context, blocks []model.Block, inline bool) 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if i > 0 && w.captioned != nil && w.captioned == blocks[i-1].Para {
+			continue // the caption of the figure before
+		}
 		switch {
 		case b.Table != nil:
 			w.closeLists(0)
@@ -34,6 +37,16 @@ func (w *writer) blocks(ctx context.Context, blocks []model.Block, inline bool) 
 			continue
 		}
 		it := w.items[b.Para]
+		if pic := w.figure(b.Para); pic != nil && it == nil && w.figures {
+			w.closeLists(0)
+			w.body.WriteString(w.pad + "<figure>" + image(pic))
+			if i+1 < len(blocks) && caption(blocks[i+1]) && w.items[blocks[i+1].Para] == nil {
+				w.paragraph(blocks[i+1].Para, w.around(blocks, i+1), nil, "figcaption")
+				w.captioned = b.Para
+			}
+			w.body.WriteString("</figure>\n")
+			continue
+		}
 		if it == nil {
 			w.closeLists(0)
 			if !inline {
@@ -45,7 +58,7 @@ func (w *writer) blocks(ctx context.Context, blocks []model.Block, inline bool) 
 		if w.isRule(b.Para) {
 			w.body.WriteString("<hr>")
 		} else {
-			w.paragraph(b.Para, w.around(blocks, i), it)
+			w.paragraph(b.Para, w.around(blocks, i), it, "")
 		}
 		if it == nil && !inline {
 			w.body.WriteByte('\n')
@@ -443,6 +456,8 @@ func (w *writer) row(ctx context.Context, t *model.Table, i int, tl *tableLook, 
 
 // cell writes the blocks of a cell. A cell has at least one paragraph.
 func (w *writer) cell(ctx context.Context, blocks []model.Block, inline bool) error {
+	defer func(f bool) { w.figures = f }(w.figures)
+	w.figures = false
 	if len(blocks) == 0 {
 		if !inline {
 			w.body.WriteString(w.pad)

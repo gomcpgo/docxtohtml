@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image/color"
 	"reflect"
 	"strings"
 	"testing"
@@ -227,6 +228,11 @@ func FuzzConvert(f *testing.F) {
 func FuzzParts(f *testing.F) {
 	f.Add(P("x"), defaults, legal)
 	f.Add(ends(sectPr(16838, 11906, a4+`<w:titlePg/><w:cols w:num="2"/>`), "a")+ends(sectPr(11906, 16838, continuous), "b")+P("c"), defaults, legal)
+	// The documents have one picture.
+	picture := docxtest.PNG(color.RGBA{200, 0, 0, 255})
+	id := fuzzDoc(defaults, legal, picture)
+	f.Add(Para(drawing(id, 75, 50, "a", `l="10000"`, false), drawing(id, 7, 5, "", "", true))+pStyle("Caption", R("b")), defaults, legal)
+	f.Add(Para(R("a"), `<w:r><w:pict><v:shape style="position:absolute;margin-left:3pt;width:75pt;height:50px"><v:imagedata r:id="`+id+`"/></v:shape></w:pict></w:r>`), defaults, legal)
 	for _, tt := range golden {
 		d := tt.doc()
 		main, styles, numbering := "", "", ""
@@ -245,6 +251,14 @@ func FuzzParts(f *testing.F) {
 		f.Add(main, styles, numbering)
 	}
 	f.Fuzz(func(t *testing.T, main, styles, numbering string) {
-		try(t, docxtest.New().Styles(styles).Numbering(numbering).Body(main).Bytes())
+		d := docxtest.New().Styles(styles).Numbering(numbering)
+		d.Image("a.png", picture)
+		try(t, d.Body(main).Bytes())
 	})
+}
+
+// fuzzDoc returns the relationship ID of the picture in the documents of
+// FuzzParts.
+func fuzzDoc(styles, numbering string, picture []byte) string {
+	return docxtest.New().Styles(styles).Numbering(numbering).Image("a.png", picture)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/gomcpgo/docxtohtml/internal/body"
 	"github.com/gomcpgo/docxtohtml/internal/diag"
 	"github.com/gomcpgo/docxtohtml/internal/html"
+	"github.com/gomcpgo/docxtohtml/internal/model"
 	"github.com/gomcpgo/docxtohtml/internal/opc"
 	"github.com/gomcpgo/docxtohtml/internal/wml"
 	"github.com/gomcpgo/docxtohtml/internal/xmlstream"
@@ -85,6 +86,8 @@ type Options struct {
 type Document struct {
 	// HTML is a complete file.
 	HTML string
+	// Media is the pictures that the HTML shows from media/.
+	Media []Media
 	// Warnings says what was dropped or approximated.
 	Warnings []Warning
 }
@@ -106,33 +109,33 @@ func Convert(ctx context.Context, r io.ReaderAt, size int64, opts *Options) (*Do
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.convert(ctx, lim)
+	out, media, err := s.convert(ctx, lim)
 	if err != nil {
 		return nil, err
 	}
-	return &Document{HTML: out, Warnings: log.List()}, nil
+	return &Document{HTML: out, Media: media, Warnings: log.List()}, nil
 }
 
-func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
+func (s *source) convert(ctx context.Context, lim Limits) (string, []Media, error) {
+	out, media := "", []Media(nil)
 	meta, err := s.properties(ctx)
 	if err != nil {
-		return "", err
+		return out, media, err
 	}
 	rels, err := s.pkg.Relationships(ctx, s.main)
 	if err != nil {
 		if stop(err) {
-			return "", err
+			return out, media, err
 		}
 		s.log.Add(opc.WarnRelationships, "the relationships of the document could not be read in full: %v", err)
 	}
 	// parts has the first part of each kind, and headers the header and
 	// footer parts by their IDs.
-	parts, links, headers := map[string]string{}, map[string]string{}, map[string]string{}
+	parts, headers := map[string]string{}, map[string]string{}
+	links, images := s.targets(rels)
 	for _, r := range rels {
 		kind := r.Type[strings.LastIndexByte(r.Type, '/')+1:]
 		switch {
-		case r.External && kind == "hyperlink":
-			links[r.ID] = r.Target
 		case r.External || !s.pkg.Has(r.Part):
 		case kind == "header" || kind == "footer":
 			headers[r.ID] = r.Part
@@ -159,28 +162,28 @@ func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
 		settings, err = wml.ReadSettings(x)
 		return err
 	}); err != nil {
-		return "", err
+		return out, media, err
 	}
 	if settings.Protected {
 		s.log.Add("protection", "the document is protected against changes, which the HTML is not")
 	}
 	theme := wml.NewTheme(settings)
 	if err := part("theme", theme.Read); err != nil {
-		return "", err
+		return out, media, err
 	}
 	var fonts map[string]wml.FontInfo
 	if err := part("fontTable", func(x *xmlstream.Reader) (err error) {
 		fonts, err = wml.ReadFontTable(x)
 		return err
 	}); err != nil {
-		return "", err
+		return out, media, err
 	}
 	styles := wml.NewStyles()
 	if err := part("styles", func(x *xmlstream.Reader) (err error) {
 		styles, err = wml.ReadStyles(x)
 		return err
 	}); err != nil {
-		return "", err
+		return out, media, err
 	}
 
 	numbering := wml.NoNumbering()
@@ -188,22 +191,43 @@ func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
 		numbering, err = wml.ReadNumbering(x)
 		return err
 	}); err != nil {
-		return "", err
+		return out, media, err
 	}
 	styles.SetNumbering(numbering)
 
 	x, c, err := s.pkg.XML(ctx, s.main, body.Understood)
 	if err != nil {
-		return "", err
+		return out, media, err
 	}
 	defer c.Close()
-	cfg := body.Config{Styles: styles, Numbering: numbering, Links: links, Log: s.log}
+	cfg := body.Config{Styles: styles, Numbering: numbering, Links: links, Images: images, Log: s.log}
 	doc, err := body.Read(x, cfg)
 	if err != nil {
-		return "", err
+		return out, media, err
 	}
 	if err := s.headers(ctx, doc, headers, settings.EvenOdd, cfg); err != nil {
-		return "", err
+		return out, media, err
 	}
-	return html.Write(ctx, doc, html.Config{Meta: meta, Styles: styles, Theme: theme, Fonts: fonts, Mode: settings.Mode, MaxBytes: lim.MaxHTMLBytes, Log: s.log})
+	if media, err = s.media(ctx, doc, lim); err != nil {
+		return out, media, err
+	}
+	out, err = html.Write(ctx, doc, html.Config{Meta: meta, Styles: styles, Theme: theme, Fonts: fonts, Mode: settings.Mode, MaxBytes: lim.MaxHTMLBytes, Log: s.log})
+	return out, media, err
+}
+
+// targets returns where the links and the pictures of a part lead, by the
+// IDs of its relationships.
+func (s *source) targets(rels []opc.Relationship) (links map[string]string, images map[string]model.Image) {
+	links, images = map[string]string{}, map[string]model.Image{}
+	for _, r := range rels {
+		switch kind := r.Type[strings.LastIndexByte(r.Type, '/')+1:]; {
+		case r.External && kind == "hyperlink":
+			links[r.ID] = r.Target
+		case r.External && kind == "image":
+			images[r.ID] = model.Image{Link: r.Target}
+		case kind == "image" && s.pkg.Has(r.Part):
+			images[r.ID] = model.Image{Part: r.Part}
+		}
+	}
+	return links, images
 }

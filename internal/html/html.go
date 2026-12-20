@@ -62,11 +62,13 @@ type writer struct {
 	inlineIDs map[*model.Inline]string    // and of pieces of text
 	missing   int                         // links to bookmarks that are not there
 
-	links, marks, breaks bool   // the document has links, highlights, page breaks
-	tables, borderless   bool   // and tables, of which some have no lines
-	pad                  string // in front of each line of the body, in a table's cells
-	top                  string // in front of the blocks that are not in a table
-	cells                look   // that the rule gives every cell
+	links, marks, breaks bool             // the document has links, highlights, page breaks
+	tables, borderless   bool             // and tables, of which some have no lines
+	pad                  string           // in front of each line of the body, in a table's cells
+	top                  string           // in front of the blocks that are not in a table
+	figures              bool             // a picture alone in a paragraph is a figure here
+	captioned            *model.Paragraph // the paragraph of the last figure with a caption
+	cells                look             // that the rule gives every cell
 	tableLooks           map[*model.Table]*tableLook
 	tableClasses         map[string]*tableClass // by the ID of the style
 	classOrder           []*tableClass
@@ -169,7 +171,10 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 				return "", err
 			}
 		}
-		if err := w.blocks(ctx, p.blocks, false); err != nil {
+		w.figures = true
+		err := w.blocks(ctx, p.blocks, false)
+		w.figures = false
+		if err != nil {
 			return "", err
 		}
 		if p.page != nil {

@@ -2,7 +2,7 @@
 
 A pure-Go package that converts Word documents (`.docx`) to HTML that keeps their look and their structure, so that a document can go on being edited. It is the reverse of [htmltodocx](https://github.com/gomcpgo/htmltodocx). To get the text of a document as Markdown, for a language model or a search index, use [undocx](https://github.com/gomcpgo/undocx) instead.
 
-**Status: early. Text, styles, formatting, lists and tables are converted. Pictures are not yet: see "Not yet" below.**
+**Status: early. Text, styles, formatting, lists, tables, pages and pictures are converted. Some parts of Word are not yet: see "Not yet" below.**
 
 ```go
 doc, err := docxtohtml.Convert(ctx, file, size, nil)
@@ -17,6 +17,7 @@ case err != nil:
 	return err
 }
 fmt.Println(doc.HTML)     // a complete file
+fmt.Println(doc.Media)    // the pictures it shows from media/
 fmt.Println(doc.Warnings) // what was dropped or approximated
 ```
 
@@ -34,6 +35,7 @@ $ open contract/index.html
 - **Paragraph formatting:** alignment, indents, spacing, line spacing, borders, shading, page breaks, and what is kept together.
 - **Lists and their numbers:** bullets, numbers, letters and Roman numerals, lists in lists, and schemes such as 1., 1.1, (a). The numbers are counted by the browser, with rules in the head, and are those that Word shows. Lists go on after other text, and begin at any number. Numbers that belong to styles, such as those of headings, stay with the styles.
 - **Tables:** their cells as Word places them, with cells merged across and down, the widths of the table and its columns, its place on the page, header rows that repeat, row heights, and tables in tables. Columns of the file narrower than an eighth of an inch are joined into the next where no cell needs them. The lines of the table and its cells, the shading, margins and alignment of cells. Table styles, with the parts they format apart: the first and last row and column, bands of rows and columns, and corner cells, and the formatting of the text in them. Tables from right to left. A floating table stands in the text where it is anchored, with a warning.
+- **Pictures,** in the text and floating, with their size and alt text, and a picture with its caption as a figure. PNG, JPEG, GIF, WebP, BMP, TIFF and SVG, with EMF and WMF returned as they are.
 - **Check lists,** and lines across the page.
 - **Links and bookmarks,** line breaks and page breaks, document properties.
 - **Page setup:** the size, orientation and margins of the paper, and sections with a setup of their own.
@@ -45,7 +47,7 @@ Line heights and spacing are worked out so that a page printed by a browser come
 
 ## Not yet
 
-Pictures, columns, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
+Columns, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
 
 ## The HTML
 

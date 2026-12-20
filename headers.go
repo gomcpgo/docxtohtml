@@ -3,7 +3,6 @@ package docxtohtml
 import (
 	"context"
 	"slices"
-	"strings"
 
 	"github.com/gomcpgo/docxtohtml/internal/body"
 	"github.com/gomcpgo/docxtohtml/internal/model"
@@ -104,12 +103,7 @@ func (s *source) readHeader(ctx context.Context, part string, h *model.Header, c
 	if err != nil {
 		return err
 	}
-	cfg.Links = map[string]string{}
-	for _, r := range rels {
-		if r.External && strings.HasSuffix(r.Type, "/hyperlink") {
-			cfg.Links[r.ID] = r.Target
-		}
-	}
+	cfg.Links, cfg.Images = s.targets(rels)
 	x, c, err := s.pkg.XML(ctx, part, body.Understood)
 	if err != nil {
 		return err

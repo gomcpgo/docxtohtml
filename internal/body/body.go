@@ -23,6 +23,8 @@ import (
 
 const (
 	nsMath    = "http://schemas.openxmlformats.org/officeDocument/2006/math"
+	nsDrawing = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+	nsA       = "http://schemas.openxmlformats.org/drawingml/2006/main"
 	nsPicture = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 	nsVML     = "urn:schemas-microsoft-com:vml"
 	nsOffice  = "urn:schemas-microsoft-com:office:office"
@@ -44,6 +46,8 @@ const (
 	WarnDropCap      = "drop-cap"
 	WarnAltChunk     = "embedded-content"
 	WarnColumnBreak  = "column-break"
+	WarnFloating     = "floating-picture"
+	WarnPicture      = "picture"
 )
 
 // Understood reports whether the reader handles the elements of a namespace
@@ -69,7 +73,9 @@ type Config struct {
 	// Links maps the relationship ID of an external hyperlink to its
 	// address.
 	Links map[string]string
-	Log   *diag.Log
+	// Images maps the relationship ID of a picture to where it is.
+	Images map[string]model.Image
+	Log    *diag.Log
 }
 
 // field is a field that has begun and not ended. Between its begin and its
@@ -140,10 +146,10 @@ const (
 )
 
 type counts struct {
-	pictures, notes, comments, boxes, equations, objects, forms int
+	notes, comments, boxes, equations, objects, forms int
 
-	hidden, changes, tabs, dropCaps, columns, merged, floats int
-	links, symbols                                           map[string]int
+	hidden, changes, tabs, dropCaps, columns, merged, floats, floatingPictures, lostPictures int
+	links, symbols                                                                           map[string]int
 }
 
 // Read reads the main part from x, which must be at its start. Damage part of
@@ -177,7 +183,6 @@ func (r *reader) report() {
 		what string
 		n    int
 	}{
-		{"pictures", c.pictures},
 		{"footnotes and endnotes", c.notes},
 		{"comments", c.comments},
 		{"text boxes, whose text is written after the paragraph they belong to", c.boxes},
@@ -195,6 +200,8 @@ func (r *reader) report() {
 	log.Count(WarnColumnBreak, "column breaks were dropped", c.columns)
 	log.Count(WarnMergedCell, "cells merged into the cell above them had text, which was left out as Word does not show it", c.merged)
 	log.Count(WarnFloatingTable, "floating tables were written in the text where they are anchored", c.floats)
+	log.Count(WarnFloating, "floating pictures were written in the text where they are anchored", c.floatingPictures)
+	log.Count(WarnPicture, "pictures that the document does not hold were left out", c.lostPictures)
 	for _, scheme := range sortedKeys(c.links) {
 		log.Count(WarnLink, "links of the kind "+strconv.Quote(scheme)+" were written as plain text", c.links[scheme])
 	}
@@ -286,6 +293,9 @@ type para struct {
 
 	run    int // depth of the run being read, or 0
 	direct *wml.RunProps
+
+	draw   *drawing // the drawing being read, or nil
+	object int      // depth of the open w:object, or 0
 }
 
 type linkFrame struct {
@@ -324,6 +334,12 @@ func (r *reader) paragraph() error {
 			for n := len(p.gone); n > 0 && p.gone[n-1] > d; n = len(p.gone) {
 				p.gone = p.gone[:n-1]
 			}
+			if p.draw != nil && p.draw.depth > d {
+				r.endDrawing(p)
+			}
+			if p.object > d {
+				p.object = 0
+			}
 		case xml.StartElement:
 			if err := r.inline(p, el); err != nil {
 				if err == io.EOF {
@@ -353,22 +369,14 @@ func (r *reader) inline(p *para, el xml.StartElement) error {
 			r.add(p, piece{Inline: model.Inline{Text: text}})
 		}
 		return err
-	case nsPicture, nsVML:
-		if n := el.Name.Local; (n == "pic" || n == "imagedata") && r.present(p) {
-			r.counts.pictures++
-		}
-		return nil
+	case nsDrawing, nsA, nsPicture, nsVML:
+		return r.drawingPart(p, el)
 	case nsOffice:
 		if el.Name.Local == "OLEObject" && r.present(p) {
 			r.counts.objects++
 		}
 		return nil
 	default:
-		if el.Name.Local == "graphicData" {
-			if uri := wml.Attr(el, "uri"); strings.HasSuffix(uri, "/chart") || strings.HasSuffix(uri, "/diagram") {
-				r.counts.objects++
-			}
-		}
 		return nil
 	}
 
@@ -468,6 +476,12 @@ func (r *reader) inline(p *para, el xml.StartElement) error {
 		r.counts.changes++
 	case "bookmarkStart":
 		r.bookmark(el)
+	case "drawing", "pict":
+		if p.draw == nil && p.object == 0 {
+			p.draw = &drawing{depth: x.Depth(), vml: el.Name.Local == "pict"}
+		}
+	case "object":
+		p.object = x.Depth()
 	case "txbxContent":
 		if !r.present(p) {
 			return x.Skip()
