@@ -27,9 +27,9 @@ func (w *writer) blocks(ctx context.Context, blocks []model.Block, inline bool) 
 			continue
 		case b.Para == nil:
 			w.closeLists(0)
-			if w.pad == "" { // Word does not break the page in a table
+			if w.pad == w.top { // Word does not break the page in a table
 				w.breaks = true
-				w.body.WriteString("<div class=\"page-break\"></div>\n")
+				w.body.WriteString(w.pad + "<div class=\"page-break\"></div>\n")
 			}
 			continue
 		}

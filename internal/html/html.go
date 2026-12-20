@@ -64,6 +64,7 @@ type writer struct {
 	links, marks, breaks bool   // the document has links, highlights, page breaks
 	tables, borderless   bool   // and tables, of which some have no lines
 	pad                  string // in front of each line of the body, in a table's cells
+	top                  string // in front of the blocks that are not in a table
 	cells                look   // that the rule gives every cell
 	tableLooks           map[*model.Table]*tableLook
 	tableClasses         map[string]*tableClass // by the ID of the style
@@ -90,6 +91,11 @@ type writer struct {
 	listTop    int        // the space around the outermost lists, in twips
 	listBottom int
 	rule       *model.Paragraph // what a line across the page looks like, or nil
+
+	// Pages, see pages.go.
+	flows []flow
+	pages []*namedPage
+	plain wml.Page // of the first section
 
 	body strings.Builder
 }
@@ -131,18 +137,30 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{},
 		tableLooks: map[*model.Table]*tableLook{}, tableClasses: map[string]*tableClass{}, names: namer{}}
 	w.eastAsian = hasEastAsian(doc)
+	w.sections(doc)
 	w.plan(doc)
 	w.survey(doc)
 	w.nameBookmarks(doc)
 	w.nameStyles()
+	w.namePages()
 	w.styleLists(doc)
 	w.findRule(doc)
 	w.cells = cellRule(w.Styles.Table("").Table)
 	w.styleTables(doc.Blocks)
 	w.decideClasses()
 
-	if err := w.blocks(ctx, doc.Blocks, false); err != nil {
-		return "", err
+	for _, p := range w.flows {
+		if p.page != nil {
+			w.body.WriteString("<section" + attribute("class", p.page.name) + ">\n")
+			w.pad, w.top = "  ", "  "
+		}
+		if err := w.blocks(ctx, p.blocks, false); err != nil {
+			return "", err
+		}
+		if p.page != nil {
+			w.body.WriteString("</section>\n")
+			w.pad, w.top = "", ""
+		}
 	}
 	w.Log.Count(WarnBookmark, "links to places that are not in the document were written as plain text", w.missing)
 	out := w.head() + w.body.String() + "</body>\n</html>\n"
@@ -452,8 +470,13 @@ func (w *writer) head() string {
 			sb.WriteString(`<meta name="` + v[0] + `"` + attribute("content", v[1]) + ">\n")
 		}
 	}
+	var page strings.Builder
+	w.pageRules(&page)
 	if w.breaks {
-		sb.WriteString("<style data-part=\"page\">\n.page-break { break-after: page }\n</style>\n")
+		page.WriteString(".page-break { break-after: page }\n")
+	}
+	if page.Len() > 0 {
+		sb.WriteString("<style data-part=\"page\">\n" + page.String() + "</style>\n")
 	}
 	sb.WriteString("<style data-part=\"styles\">\n")
 	w.rules(&sb)

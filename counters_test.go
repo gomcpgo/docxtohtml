@@ -37,7 +37,7 @@ var compound = regexp.MustCompile(`^([a-z][a-z0-9]*|\*)?((?:\.[a-z0-9-]+)*)((?:\
 func parseRules(css string) ([]cssRule, error) {
 	var out []cssRule
 	for _, line := range strings.Split(strings.TrimSpace(css), "\n") {
-		if line == "" {
+		if line == "" || strings.HasPrefix(line, "@page") {
 			continue
 		}
 		selectors, rest, ok := strings.Cut(line, " { ")

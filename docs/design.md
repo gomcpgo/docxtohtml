@@ -163,6 +163,16 @@ Tables in Word's own styles (Grid Table 1 and 4, Light Shading, Medium Shading 2
 
 The cells of 1,134 tables in 965 documents were compared with those of undocx: all 1,114 that were found by their text are the same. The other 20 are tables whose text the two programs read differently, such as symbol fonts and form fields.
 
+## Pages
+
+Each section of Word has a page setup of its own (`sectPr`): the last one stands at the end of the body, and each other one in the paragraph that ends its section. `internal/html/pages.go` writes them.
+
+- **The setup of the first section is the plain `@page` rule.** A paper that CSS has a name for (A3, A4, A5, letter, legal) is written by its name, with `landscape` where it is turned, and any other in points. The margins are those of the paper, not start and end. The distances of headers and footers from the edge are `--header-distance` and `--footer-distance`, left out where they are 1.25cm, which HTML takes without them. What the file does not say is not written.
+- **Another setup is a named page,** and the sections that have it stand in a `<section>` of that class. The name is `landscape` or `portrait` where the orientation differs from the first section's, and `page-setup` otherwise. Sections with the same setup share the name.
+- **Sections next to each other with the same setup are joined.** One that begins on a new page then begins after a page break, and a continuous one goes on. A section of its own always begins on a new page in HTML, also where Word goes on with another margin on the same page.
+- **A browser counts the lists in a section apart,** as in a cell, so the planner forgets where it is at each edge of a `<section>`.
+- **Columns** are written as one column, and page numbers that start anew or are not in digits as plain ones. Each has a warning.
+
 ## Lines across the page
 
 An empty paragraph with nothing but a border below it is an `<hr>`. They share one rule, so one that looks different from most stays a paragraph.

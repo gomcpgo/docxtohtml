@@ -12,6 +12,15 @@ import (
 // Document is the content of a document.
 type Document struct {
 	Blocks []Block
+	// Sections is the sections in order, at least one. Each ends before the
+	// block at its End, and the last at the end of Blocks.
+	Sections []Section
+}
+
+// Section is a part of the document with a page setup of its own.
+type Section struct {
+	wml.Section
+	End int
 }
 
 // Block is a paragraph, a table, or a page break between two.

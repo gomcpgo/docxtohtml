@@ -109,6 +109,7 @@ type reader struct {
 	// ends.
 	own    map[*model.Paragraph]wml.ParaProps
 	counts counts
+	last   wml.Section // of the last section, which the body ends with
 }
 
 type heldPara struct {
@@ -138,7 +139,7 @@ const (
 )
 
 type counts struct {
-	pictures, notes, comments, boxes, equations, objects, sections, forms int
+	pictures, notes, comments, boxes, equations, objects, forms int
 
 	hidden, changes, tabs, dropCaps, columns, merged, floats int
 	links, symbols                                           map[string]int
@@ -155,6 +156,7 @@ func Read(x *xmlstream.Reader, cfg Config) (*model.Document, error) {
 	err := r.blocks(0)
 	r.closeTables(0) // those that damage cut off
 	r.flush()
+	doc.Sections = append(doc.Sections, model.Section{Section: r.last, End: len(doc.Blocks)})
 	if err != nil {
 		if !errors.Is(err, diag.ErrDamaged) && !errors.Is(err, io.ErrUnexpectedEOF) {
 			return nil, err
@@ -174,7 +176,6 @@ func (r *reader) report() {
 		what string
 		n    int
 	}{
-		{"sections with a page setup of their own", c.sections},
 		{"pictures", c.pictures},
 		{"footnotes and endnotes", c.notes},
 		{"comments", c.comments},
@@ -248,7 +249,13 @@ func (r *reader) blocks(until int) error {
 			case "altChunk":
 				r.cfg.Log.Add(WarnAltChunk, "content in another format, stored in the document, was left out")
 				err = r.x.Skip()
-			case "sectPr", "sdtPr", "sdtEndPr":
+			case "sectPr":
+				if r.out == &r.doc.Blocks {
+					r.last, err = wml.ReadSection(r.x)
+				} else {
+					err = r.x.Skip()
+				}
+			case "sdtPr", "sdtEndPr":
 				err = r.x.Skip()
 			}
 			if err != nil {
@@ -845,8 +852,8 @@ func (r *reader) finish(p *para) {
 		r.emit(out, pieces)
 	}
 	*r.out = append(*r.out, p.boxes...)
-	if p.props.SectionEnd {
-		r.counts.sections++
+	if s := p.props.Section; s != nil && r.out == &r.doc.Blocks {
+		r.doc.Sections = append(r.doc.Sections, model.Section{Section: *s, End: len(r.doc.Blocks)})
 	}
 }
 

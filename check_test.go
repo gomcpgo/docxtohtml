@@ -13,7 +13,7 @@ import (
 // The elements, attributes and properties that the HTML may have. A name that
 // is not here has to be added on purpose.
 var (
-	elements = strings.Fields(`html head meta title style body p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol
+	elements = strings.Fields(`html head meta title style body section p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol
 		li input hr table colgroup col thead tbody tr td th`)
 	blocks = strings.Fields("p h1 h2 h3 h4 h5 h6 div ul ol hr table")
 	// The elements of a table, with the one each stands in.
@@ -29,6 +29,10 @@ var (
 		break-after break-inside --name --word-based-on --word-margin-top --word-margin-bottom
 		--word-contextual-spacing --word-line-height --word-widow-control --word-border-between --word-tabs
 		--word-outline-level --number width height margin-inline vertical-align`)
+	// Those of the rules of pages.
+	pageProperties = strings.Fields(`size margin margin-top margin-right margin-bottom margin-left --header-distance --footer-distance`)
+	pageLine       = regexp.MustCompile(`^@page(?: ([a-z][a-z0-9-]*))? \{ (.+) \}$`)
+	sectionLine    = regexp.MustCompile(`^section[.]([a-z][a-z0-9-]*) \{ page: ([a-z][a-z0-9-]*) \}$`)
 	// Those of the rules for lists and numbers.
 	listProperties = append(strings.Fields(`--levels list-style list-style-type margin counter-reset counter-increment counter-set
 		content position inset-inline-start`), properties...)
@@ -52,7 +56,7 @@ func verify(html string) error {
 	}
 	d := xml.NewDecoder(strings.NewReader(html[len(start):]))
 	d.Strict, d.AutoClose, d.Entity = false, []string{"meta", "br", "input", "hr", "col"}, map[string]string{"nbsp": "\u00A0", "emsp": "\u2003", "shy": "\u00AD"}
-	ids, classes, rules := map[string]bool{}, map[string]bool{}, map[string]bool{"page-break": true}
+	ids, classes, rules, pages := map[string]bool{}, map[string]bool{}, map[string]bool{"page-break": true}, map[string]bool{}
 	part := ""
 	var open, targets []string
 	for {
@@ -74,7 +78,7 @@ func verify(html string) error {
 				parent = open[len(open)-1]
 			}
 			inCell := parent == "td" || parent == "th"
-			if slices.Contains(blocks, name) && parent != "body" && !inCell && (parent != "li" || name == "div" || name == "hr") {
+			if name == "section" && parent != "body" || slices.Contains(blocks, name) && parent != "body" && parent != "section" && !inCell && (parent != "li" || name == "div" || name == "hr") {
 				return fmt.Errorf("%s inside %v", name, open)
 			}
 			if in, ok := tableParts[name]; ok && !slices.Contains(strings.Fields(in), parent) {
@@ -118,6 +122,22 @@ func verify(html string) error {
 		case xml.CharData:
 			if n := len(open); n > 0 && open[n-1] == "style" {
 				for _, line := range strings.Split(strings.TrimSpace(string(t)), "\n") {
+					if part == "page" {
+						if m := pageLine.FindStringSubmatch(line); m != nil {
+							pages[m[1]] = true
+							if err := declarations(m[2], pageProperties); err != nil {
+								return fmt.Errorf("%w in %s", err, line)
+							}
+							continue
+						}
+						if m := sectionLine.FindStringSubmatch(line); m != nil {
+							if m[1] != m[2] || !pages[m[1]] {
+								return fmt.Errorf("rule %s", line)
+							}
+							rules[m[1]] = true
+							continue
+						}
+					}
 					m, allowed := ruleLine.FindStringSubmatch(line), properties
 					if part == "lists" {
 						m, allowed = listLine.FindStringSubmatch(line), listProperties

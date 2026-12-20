@@ -376,8 +376,8 @@ type ParaProps struct {
 	DropCap bool
 	// Num is the list that the paragraph says it is in.
 	Num NumPr
-	// SectionEnd reports that a section ends with this paragraph.
-	SectionEnd bool
+	// Section is the section that ends with this paragraph, or nil.
+	Section *Section
 	// Changed reports that a tracked change of the formatting or of the
 	// paragraph mark is recorded.
 	Changed bool
@@ -517,7 +517,9 @@ func ReadParaProps(x *xmlstream.Reader) (ParaProps, error) {
 				return x.Skip()
 			})
 		case "sectPr":
-			p.SectionEnd = true
+			s, err := ReadSection(x)
+			p.Section = &s
+			return err
 		case "pPrChange":
 			p.Changed = true
 		case "rPr":

@@ -36,6 +36,7 @@ $ open contract/index.html
 - **Tables:** their cells as Word places them, with cells merged across and down, the widths of the table and its columns, its place on the page, header rows that repeat, row heights, and tables in tables. Columns of the file narrower than an eighth of an inch are joined into the next where no cell needs them. The lines of the table and its cells, the shading, margins and alignment of cells. Table styles, with the parts they format apart: the first and last row and column, bands of rows and columns, and corner cells, and the formatting of the text in them. Tables from right to left. A floating table stands in the text where it is anchored, with a warning.
 - **Check lists,** and lines across the page.
 - **Links and bookmarks,** line breaks and page breaks, document properties.
+- **Page setup:** the size, orientation and margins of the paper, and sections with a setup of their own.
 - **Right-to-left text,** with alignment and indents by start and end.
 - **Tracked changes** as accepted. Hidden text is left out.
 
@@ -43,7 +44,7 @@ Line heights and spacing are worked out so that a page printed by a browser come
 
 ## Not yet
 
-Pictures, page setup, headers and footers, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
+Pictures, headers and footers, columns, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
 
 ## The HTML
 

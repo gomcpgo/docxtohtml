@@ -23,7 +23,13 @@ func (w *writer) plan(doc *model.Document) {
 	w.styleItems(doc)
 
 	p := planner{writer: w, counts: map[string]*[wml.Levels]int{}, lastOf: map[string]*wml.AbstractNum{}, byRules: map[string]string{}}
-	p.blocks(doc.Blocks)
+	for i, f := range w.flows {
+		// A browser counts the lists in a section apart, as in a cell.
+		if i > 0 && (f.page != nil || w.flows[i-1].page != nil) {
+			p.apart()
+		}
+		p.blocks(f.blocks)
+	}
 	p.end()
 	w.Log.Count(WarnNumber, "numbers that CSS cannot count were written as text", w.texts)
 }
