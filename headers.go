@@ -2,40 +2,45 @@ package docxtohtml
 
 import (
 	"context"
+	"reflect"
 	"slices"
 
 	"github.com/gomcpgo/docxtohtml/internal/body"
 	"github.com/gomcpgo/docxtohtml/internal/model"
-	"github.com/gomcpgo/docxtohtml/internal/opc"
 	"github.com/gomcpgo/docxtohtml/internal/wml"
 )
 
 // headers reads the headers and footers that the sections show, each part
-// once, and parts that are the same, as some programs write them for each
-// kind of page, as one. A section that does not name one for a kind of page shows that of
-// the section before it. With its first page or even pages set apart, one
-// that no section names is none, which is set only where most pages have
-// one. parts maps the relationship IDs of the main
-// part to the parts.
+// once. Parts with the same content, as some programs write for each kind of
+// page, are one. A section that does not name one for a kind of page shows
+// that of the section before it. With its first page or even pages set
+// apart, one that no section names is none, which is set only where most
+// pages have one. parts maps the relationship IDs of the main part to the
+// parts.
 func (s *source) headers(ctx context.Context, doc *model.Document, parts map[string]string, evenOdd bool, cfg body.Config) error {
-	read := map[string]*model.Header{}
+	read := map[string]*model.Header{} // by the part
+	var distinct []*model.Header
 	none := &model.Header{}
 	header := func(id string) (*model.Header, error) {
 		part := parts[id]
 		if part == "" {
 			return nil, nil
 		}
-		key := s.sameAs(part)
-		if h := read[key]; h != nil {
+		if h := read[part]; h != nil {
 			return h, nil
 		}
 		h := &model.Header{}
-		read[key] = h
 		err := s.readHeader(ctx, part, h, cfg)
 		if err != nil && !stop(err) {
 			s.log.Add(warnPart, "the part %s could not be read in full: %v", part, err)
 			err = nil
 		}
+		if i := slices.IndexFunc(distinct, func(o *model.Header) bool { return reflect.DeepEqual(o.Blocks, h.Blocks) }); i >= 0 {
+			h = distinct[i]
+		} else {
+			distinct = append(distinct, h)
+		}
+		read[part] = h
 		return h, err
 	}
 	var last [2]model.Headers
@@ -77,23 +82,6 @@ func (s *source) headers(ctx context.Context, doc *model.Document, parts map[str
 		}
 	}
 	return nil
-}
-
-// sameAs returns what a part is known by: its content and that of its
-// relationships, or its name where they are large or cannot be read.
-func (s *source) sameAs(part string) string {
-	const max = 1 << 20
-	data, err := s.pkg.ReadAll(part, max)
-	if err != nil {
-		return part
-	}
-	var rels []byte
-	if r := opc.RelsPart(part); s.pkg.Has(r) {
-		if rels, err = s.pkg.ReadAll(r, max); err != nil {
-			return part
-		}
-	}
-	return string(data) + "\x00" + string(rels)
 }
 
 // readHeader reads a header or footer part, with the links of its own
