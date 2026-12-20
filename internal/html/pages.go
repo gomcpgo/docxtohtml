@@ -63,6 +63,11 @@ func (w *writer) sections(doc *model.Document) {
 		if len(blocks) == 0 {
 			continue
 		}
+		// A section that says nothing of its page is taken to have the
+		// first one's.
+		if s.Page == (wml.Page{}) {
+			s.Page = plain
+		}
 		shows := [2]model.Headers{s.Header, s.Footer}
 		n := len(w.flows)
 		switch {
@@ -175,7 +180,11 @@ func (w *writer) pageRules(sb *strings.Builder) {
 		sb.WriteString("@page { " + css(plain) + " }\n")
 	}
 	for _, p := range w.pages {
-		sb.WriteString("@page " + p.name + " { " + css(pageDecls(p.page)) + " }\n")
+		decls := css(pageDecls(p.page))
+		if decls != "" {
+			decls += " "
+		}
+		sb.WriteString("@page " + p.name + " { " + decls + "}\n")
 		sb.WriteString("section." + p.name + " { page: " + p.name + " }\n")
 	}
 }

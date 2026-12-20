@@ -31,7 +31,7 @@ var (
 		--word-outline-level --number width height margin-inline vertical-align`)
 	// Those of the rules of pages.
 	pageProperties = strings.Fields(`size margin margin-top margin-right margin-bottom margin-left --header-distance --footer-distance`)
-	pageLine       = regexp.MustCompile(`^@page(?: ([a-z][a-z0-9-]*))? \{ (.+) \}$`)
+	pageLine       = regexp.MustCompile(`^@page(?: ([a-z][a-z0-9-]*))? \{ (?:(.+) )?\}$`)
 	sectionLine    = regexp.MustCompile(`^section[.]([a-z][a-z0-9-]*) \{ page: ([a-z][a-z0-9-]*) \}$`)
 	// Those of the rules for lists and numbers.
 	listProperties = append(strings.Fields(`--levels list-style list-style-type margin counter-reset counter-increment counter-set
@@ -127,7 +127,10 @@ func verify(html string) error {
 					if part == "page" {
 						if m := pageLine.FindStringSubmatch(line); m != nil {
 							pages[m[1]] = true
-							if err := declarations(m[2], pageProperties); err != nil {
+							if m[2] == "" && m[1] == "" {
+								return fmt.Errorf("rule %s", line)
+							}
+							if err := declarations(m[2], pageProperties); m[2] != "" && err != nil {
 								return fmt.Errorf("%w in %s", err, line)
 							}
 							continue

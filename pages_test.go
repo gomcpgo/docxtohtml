@@ -60,6 +60,8 @@ func TestPages(t *testing.T) {
 		{"sections with a setup are joined", ends(portrait, "a") + ends(wide, "b") + ends(wide, "c") + P("d"), sectPr(11906, 16838, a4+continuous),
 			"@page { size: A4; margin: 72pt }\n@page landscape { size: A4 landscape; margin: 72pt }\nsection.landscape { page: landscape }\n.page-break { break-after: page }\n",
 			"<p>a</p>\n<section class=\"landscape\">\n  <p>b</p>\n  <div class=\"page-break\"></div>\n  <p>c</p>\n</section>\n<p>d</p>\n"},
+		{"a section that says nothing of its page has the first one's", ends(portrait, "a") + P("b"), `<w:sectPr><w:type w:val="continuous"/></w:sectPr>`,
+			"@page { size: A4; margin: 72pt }\n", "<p>a</p>\n<p>b</p>\n"},
 		{"another margin", ends(portrait, "a") + P("b"), sectPr(11906, 16838, `<w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/>`),
 			"@page { size: A4; margin: 72pt }\n@page page-setup { size: A4; margin: 36pt }\nsection.page-setup { page: page-setup }\n",
 			"<p>a</p>\n<section class=\"page-setup\">\n  <p>b</p>\n</section>\n"},
