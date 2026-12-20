@@ -71,6 +71,14 @@ func TestPictures(t *testing.T) {
 		{"a picture that a link leads to stays in its paragraph", func(d *docxtest.Doc) string {
 			return Para(mark("Plan"), drawing(d.Image("a.png", red), 75, 50, "A red square", "", false)) + Para(anchor("Plan", R("b")))
 		}, "<p id=\"Plan\">" + img + "</p>\n<p><a href=\"#Plan\">b</a></p>\n"},
+		{"a picture alone in a link stays in its paragraph", func(d *docxtest.Doc) string {
+			return Para(link(d.Link("https://example.com/"), drawing(d.Image("a.png", red), 75, 50, "A red square", "", false)))
+		}, "<p><a href=\"https://example.com/\">" + img + "</a></p>\n"},
+		{"a picture shares a link with its text, and is not in the link before it", func(d *docxtest.Doc) string {
+			id, pic := d.Link("https://example.com/"), d.Image("a.png", red)
+			return Para(link(id, R("a "), drawing(pic, 75, 50, "A red square", "", false)), R(" b")) +
+				Para(link(id, R("a")), drawing(pic, 75, 50, "A red square", "", false), R("b"))
+		}, "<p><a href=\"https://example.com/\">a " + img + "</a> b</p>\n<p><a href=\"https://example.com/\">a</a>" + img + "b</p>\n"},
 		{"a picture in a cell is not a figure", func(d *docxtest.Doc) string {
 			return table("", []int{2000}, Tr(TcPr("", Para(drawing(d.Image("a.png", red), 75, 50, "A red square", "", false)))))
 		}, "<table class=\"borderless\">\n  <colgroup><col style=\"width: 100pt\"></colgroup>\n  <tbody>\n    <tr><td><p>" + img + "</p></td></tr>\n  </tbody>\n</table>\n"},

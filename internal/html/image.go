@@ -20,7 +20,8 @@ func image(pic *model.Image) string {
 const emuPerPoint = 12700
 
 // figure returns the picture that is all a paragraph holds, or nil. A
-// paragraph with an id stays one, as a link may lead there.
+// paragraph with an id stays one, as a link may lead there, and so does a
+// picture in a link, as a figure has no place for it.
 func (w *writer) figure(p *model.Paragraph) *model.Image {
 	if w.paraIDs[p] != "" {
 		return nil
@@ -31,7 +32,7 @@ func (w *writer) figure(p *model.Paragraph) *model.Image {
 		switch {
 		case w.inlineIDs[in] != "":
 			return nil
-		case in.Kind == model.Picture && pic == nil && in.Picture.Src != "":
+		case in.Kind == model.Picture && pic == nil && in.Picture.Src != "" && in.Link == (model.Link{}):
 			pic = in.Picture
 		case in.Kind == model.Text && strings.TrimSpace(in.Text) == "":
 		default:
