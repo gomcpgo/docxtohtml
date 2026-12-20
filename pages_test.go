@@ -105,3 +105,95 @@ func TestSectionNumbers(t *testing.T) {
 		t.Errorf("got  %q\nwant %q\n%s", got, want, body(doc.HTML))
 	}
 }
+
+// TestHeaders has one rule of headers and footers in each case, with the body
+// it gives.
+func TestHeaders(t *testing.T) {
+	ref := func(tag, kind, id string) string {
+		return `<w:` + tag + `Reference w:type="` + kind + `" r:id="` + id + `"/>`
+	}
+	for _, tt := range []struct {
+		name     string
+		evenOdd  bool
+		sections func(d *docxtest.Doc) (body, last string)
+		want     string
+	}{
+		{"a header and a footer of the body", false, func(d *docxtest.Doc) (string, string) {
+			h, f := d.Header(P("Head")), d.Footer(Para(R("Page "), docxtest.Field("PAGE", R("1"))))
+			return P("a"), sectPr(11906, 16838, ref("header", "default", h)+ref("footer", "default", f)+a4)
+		}, "<header hidden>\n  <p>Head</p>\n</header>\n<footer hidden>\n  <p>Page <span data-field=\"page\">1</span></p>\n</footer>\n<p>a</p>\n<p>c</p>\n"},
+		{"a first page without a header", false, func(d *docxtest.Doc) (string, string) {
+			return P("a"), sectPr(11906, 16838, ref("header", "default", d.Header(P("Head")))+a4+`<w:titlePg/>`)
+		}, "<header hidden>\n  <p>Head</p>\n</header>\n<header data-page=\"first\" hidden></header>\n<p>a</p>\n<p>c</p>\n"},
+		{"even pages", true, func(d *docxtest.Doc) (string, string) {
+			return P("a"), sectPr(11906, 16838, ref("header", "default", d.Header(P("Odd")))+ref("header", "even", d.Header(P("Even")))+a4)
+		}, "<header hidden>\n  <p>Odd</p>\n</header>\n<header data-page=\"even\" hidden>\n  <p>Even</p>\n</header>\n<p>a</p>\n<p>c</p>\n"},
+		{"parts that are the same are one", false, func(d *docxtest.Doc) (string, string) {
+			return P("a"), sectPr(11906, 16838, ref("footer", "default", d.Footer(P("Foot")))+ref("footer", "first", d.Footer(P("Foot")))+a4+`<w:titlePg/>`)
+		}, "<footer hidden>\n  <p>Foot</p>\n</footer>\n<p>a</p>\n<p>c</p>\n"},
+		{"a header of empty paragraphs is none", false, func(d *docxtest.Doc) (string, string) {
+			return P("a"), sectPr(11906, 16838, ref("header", "default", d.Header(P("Head")))+ref("header", "first", d.Header(`<w:p/>`))+a4+`<w:titlePg/>`)
+		}, "<header hidden>\n  <p>Head</p>\n</header>\n<header data-page=\"first\" hidden></header>\n<p>a</p>\n<p>c</p>\n"},
+		{"odd is the default", false, func(d *docxtest.Doc) (string, string) {
+			return P("a"), sectPr(11906, 16838, ref("header", "odd", d.Header(P("Odd")))+a4)
+		}, "<header hidden>\n  <p>Odd</p>\n</header>\n<p>a</p>\n<p>c</p>\n"},
+		{"even pages without a header", true, func(d *docxtest.Doc) (string, string) {
+			return P("a"), sectPr(11906, 16838, ref("header", "default", d.Header(P("Odd")))+a4)
+		}, "<header hidden>\n  <p>Odd</p>\n</header>\n<header data-page=\"even\" hidden></header>\n<p>a</p>\n<p>c</p>\n"},
+		{"a section shows the headers of the one before", false, func(d *docxtest.Doc) (string, string) {
+			h := ref("header", "default", d.Header(P("Head")))
+			return ends(sectPr(11906, 16838, h+a4), "a") + ends(sectPr(16838, 11906, a4), "b"), sectPr(11906, 16838, a4)
+		}, "<header hidden>\n  <p>Head</p>\n</header>\n<p>a</p>\n<section class=\"landscape\">\n  <p>b</p>\n</section>\n<p>c</p>\n"},
+		{"a section with a header of its own", false, func(d *docxtest.Doc) (string, string) {
+			one, two := ref("header", "default", d.Header(P("One"))), ref("header", "default", d.Header(P("Two")))
+			// The third section shows the header of the second, as in Word.
+			return ends(sectPr(11906, 16838, one+a4), "a") + ends(sectPr(11906, 16838, two+a4), "b"), sectPr(16838, 11906, a4)
+		}, "<header hidden>\n  <p>One</p>\n</header>\n<p>a</p>\n<section class=\"page-setup\">\n  <header hidden>\n    <p>Two</p>\n  </header>\n  <p>b</p>\n</section>\n" +
+			"<section class=\"landscape\">\n  <header hidden>\n    <p>Two</p>\n  </header>\n  <p>c</p>\n</section>\n"},
+		{"a section with a first page of its own", false, func(d *docxtest.Doc) (string, string) {
+			h := ref("footer", "default", d.Footer(P("Foot")))
+			return ends(sectPr(11906, 16838, h+a4), "a") + ends(sectPr(11906, 16838, a4+`<w:titlePg/>`), "b"), sectPr(11906, 16838, a4)
+		}, "<footer hidden>\n  <p>Foot</p>\n</footer>\n<p>a</p>\n<section class=\"page-setup\">\n  <footer hidden>\n    <p>Foot</p>\n  </footer>\n  <footer data-page=\"first\" hidden></footer>\n  <p>b</p>\n</section>\n" +
+			"<p>c</p>\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := docxtest.New()
+			if tt.evenOdd {
+				d.Settings(`<w:evenAndOddHeaders/>`)
+			}
+			in, last := tt.sections(d)
+			html := convert(t, d.SectPr(last).Body(in, P("c")).Bytes()).HTML
+			if got := body(html); got != tt.want {
+				t.Errorf("got  %q\nwant %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// pagesDoc returns a document with sections, headers and footers.
+func pagesDoc() *docxtest.Doc {
+	plain := docxtest.AbstractNum(0, docxtest.Lvl(0, 1, "decimal", "%1.", "")) + docxtest.Num(1, 0, "")
+	d := docxtest.New().Numbering(plain).Styles(docxtest.NormalStyle + `<w:style w:type="paragraph" w:styleId="Header"><w:name w:val="header"/><w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="16"/></w:rPr></w:style>`)
+	h := d.Header(pStyle("Header", R("Head")) + docxtest.PNum(1, 0, "x") + docxtest.PNum(1, 0, "y"))
+	f := d.Footer(Para(R("Page "), docxtest.Field("PAGE", R("1")), R(" of "), docxtest.Field("NUMPAGES", R("2"))))
+	refs := `<w:headerReference w:type="default" r:id="` + h + `"/><w:footerReference w:type="default" r:id="` + f + `"/>`
+	return d.SectPr(sectPr(11906, 16838, a4)).Body(ends(sectPr(11906, 16838, refs+a4+`<w:titlePg/>`), "a"), docxtest.PNum(1, 0, "b"), ends(sectPr(16838, 11906, a4), "c"), P("d"))
+}
+
+// TestHeaderContent checks that what headers have is written as in the body:
+// a style that only a header uses, and a list.
+func TestHeaderContent(t *testing.T) {
+	html := convert(t, pagesDoc().Bytes()).HTML
+	for _, want := range []string{".header { font-size: 8pt }", "<header hidden>\n  <p class=\"header\">Head</p>\n  <ol class=\"list-1\">\n", "<header data-page=\"first\" hidden></header>"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("no %q in\n%s", want, html)
+		}
+	}
+	got, err := shown(html)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Head", "1. x", "2. y", "Page 1 of 2", "a", "1. b", "c", "d"}; !slices.Equal(slices.DeleteFunc(got, func(s string) bool { return s == "" }), want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

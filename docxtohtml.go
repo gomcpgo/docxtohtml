@@ -125,13 +125,18 @@ func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
 		}
 		s.log.Add(opc.WarnRelationships, "the relationships of the document could not be read in full: %v", err)
 	}
-	parts, links := map[string]string{}, map[string]string{}
+	// parts has the first part of each kind, and headers the header and
+	// footer parts by their IDs.
+	parts, links, headers := map[string]string{}, map[string]string{}, map[string]string{}
 	for _, r := range rels {
 		kind := r.Type[strings.LastIndexByte(r.Type, '/')+1:]
 		switch {
 		case r.External && kind == "hyperlink":
 			links[r.ID] = r.Target
-		case !r.External && parts[kind] == "" && s.pkg.Has(r.Part):
+		case r.External || !s.pkg.Has(r.Part):
+		case kind == "header" || kind == "footer":
+			headers[r.ID] = r.Part
+		case parts[kind] == "":
 			parts[kind] = r.Part
 		}
 	}
@@ -192,8 +197,12 @@ func (s *source) convert(ctx context.Context, lim Limits) (string, error) {
 		return "", err
 	}
 	defer c.Close()
-	doc, err := body.Read(x, body.Config{Styles: styles, Numbering: numbering, Links: links, Log: s.log})
+	cfg := body.Config{Styles: styles, Numbering: numbering, Links: links, Log: s.log}
+	doc, err := body.Read(x, cfg)
 	if err != nil {
+		return "", err
+	}
+	if err := s.headers(ctx, doc, headers, settings.EvenOdd, cfg); err != nil {
 		return "", err
 	}
 	return html.Write(ctx, doc, html.Config{Meta: meta, Styles: styles, Theme: theme, Fonts: fonts, Mode: settings.Mode, MaxBytes: lim.MaxHTMLBytes, Log: s.log})

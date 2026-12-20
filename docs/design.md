@@ -173,6 +173,17 @@ Each section of Word has a page setup of its own (`sectPr`): the last one stands
 - **A browser counts the lists in a section apart,** as in a cell, so the planner forgets where it is at each edge of a `<section>`.
 - **Columns** are written as one column, and page numbers that start anew or are not in digits as plain ones. Each has a warning.
 
+## Headers and footers
+
+A section names the parts of its headers and footers for most pages, its first page and even pages (`headerReference`). `headers.go` reads each part once, by the same reader as the body, with the links of its own relationships, and works out what each section shows. `internal/html/pages.go` writes them.
+
+- **What Word shows:** a section that names no part for a kind of page shows that of the section before it. The first page has its own only where the section says so (`titlePg`), and even pages only where the document does (`evenAndOddHeaders`). One that no section names is then none, which matters only where most pages have one. A first or even one that is the same as that of most pages is not written.
+- **Parts that are the same are one.** Some programs write a part for each kind of page and each section, with the same content. Parts whose content and relationships are the same, up to 1 MiB, are read as one, so they compare equal.
+- **A header of empty paragraphs is none.** Word wants a paragraph in every header, so that is how it stores an empty one.
+- **The body has the headers of the first section,** at its start. In HTML a section without headers of its own shows those of the body, but for the first page, which is the body's only. In Word it shows those of the section before it. So a section that shows others than the body would give it has its own, written at the start of its `<section>`, which gets a named page for it even with the setup of the first section. These are all its headers or footers, and one for most pages that is none is written empty.
+- **Page numbers and counts** (`PAGE`, `NUMPAGES`) are `<span data-field>` with the number Word last showed, inside the formatting of the text around them.
+- **Their content is written as the body's,** so the styles, lists and tables in them are planned with the rest. A browser counts the lists in each apart.
+
 ## Lines across the page
 
 An empty paragraph with nothing but a border below it is an `<hr>`. They share one rule, so one that looks different from most stays a paragraph.

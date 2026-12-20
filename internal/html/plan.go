@@ -30,6 +30,10 @@ func (w *writer) plan(doc *model.Document) {
 		}
 		p.blocks(f.blocks)
 	}
+	for _, h := range w.headers {
+		p.apart()
+		p.blocks(h.Blocks)
+	}
 	p.end()
 	w.Log.Count(WarnNumber, "numbers that CSS cannot count were written as text", w.texts)
 }

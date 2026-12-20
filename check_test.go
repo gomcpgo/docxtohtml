@@ -13,7 +13,7 @@ import (
 // The elements, attributes and properties that the HTML may have. A name that
 // is not here has to be added on purpose.
 var (
-	elements = strings.Fields(`html head meta title style body section p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol
+	elements = strings.Fields(`html head meta title style body section header footer p h1 h2 h3 h4 h5 h6 div span strong em u s mark sup sub a br ul ol
 		li input hr table colgroup col thead tbody tr td th`)
 	blocks = strings.Fields("p h1 h2 h3 h4 h5 h6 div ul ol hr table")
 	// The elements of a table, with the one each stands in.
@@ -21,7 +21,7 @@ var (
 	attributes = strings.Fields(`lang dir charset name content id class style href data-part data-word-margin-top
 		data-word-margin-bottom data-word-contextual-spacing data-word-line-height data-word-widow-control
 		data-word-border-between data-word-tabs data-word-outline-level data-word-position data-word-underline data-word-float
-		start type data-continue data-no-number checked colspan rowspan`)
+		start type data-continue data-no-number checked colspan rowspan hidden data-page data-field`)
 	properties = strings.Fields(`font-family font-size font-weight font-style font-variant text-transform color
 		letter-spacing text-decoration background-color text-align margin-top margin-bottom margin-inline-start
 		margin-inline-end text-indent line-height border border-top border-bottom border-inline-start
@@ -78,7 +78,9 @@ func verify(html string) error {
 				parent = open[len(open)-1]
 			}
 			inCell := parent == "td" || parent == "th"
-			if name == "section" && parent != "body" || slices.Contains(blocks, name) && parent != "body" && parent != "section" && !inCell && (parent != "li" || name == "div" || name == "hr") {
+			inPage := slices.Contains([]string{"body", "section", "header", "footer"}, parent)
+			if name == "section" && parent != "body" || (name == "header" || name == "footer") && parent != "body" && parent != "section" ||
+				slices.Contains(blocks, name) && !inPage && !inCell && (parent != "li" || name == "div" || name == "hr") {
 				return fmt.Errorf("%s inside %v", name, open)
 			}
 			if in, ok := tableParts[name]; ok && !slices.Contains(strings.Fields(in), parent) {

@@ -313,6 +313,9 @@ func (w *writer) format(seg *segment, in *model.Inline, s *style, size, dir, lan
 	case wml.VertSubscript:
 		seg.within = append(seg.within, element{"sub", ""})
 	}
+	if in.Field != "" {
+		seg.within = append(seg.within, element{"span", attribute("data-field", in.Field)})
+	}
 	seg.drawn = want[textDecoration] != "" || want[textBackground] != ""
 }
 

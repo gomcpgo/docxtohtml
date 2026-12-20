@@ -37,6 +37,7 @@ $ open contract/index.html
 - **Check lists,** and lines across the page.
 - **Links and bookmarks,** line breaks and page breaks, document properties.
 - **Page setup:** the size, orientation and margins of the paper, and sections with a setup of their own.
+- **Headers and footers,** with a first page and even pages of their own, and page numbers and counts.
 - **Right-to-left text,** with alignment and indents by start and end.
 - **Tracked changes** as accepted. Hidden text is left out.
 
@@ -44,7 +45,7 @@ Line heights and spacing are worked out so that a page printed by a browser come
 
 ## Not yet
 
-Pictures, headers and footers, columns, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
+Pictures, columns, footnotes, comments, tracked changes as marks, equations, text boxes, form fields. Their text is kept as paragraphs where they have any, and a warning says how many there were.
 
 ## The HTML
 

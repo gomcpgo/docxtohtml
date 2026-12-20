@@ -9,6 +9,7 @@ package html
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -93,9 +94,11 @@ type writer struct {
 	rule       *model.Paragraph // what a line across the page looks like, or nil
 
 	// Pages, see pages.go.
-	flows []flow
-	pages []*namedPage
-	plain wml.Page // of the first section
+	flows   []flow
+	pages   []*namedPage
+	plain   wml.Page         // of the first section
+	shows   [2]model.Headers // the headers and footers of the body
+	headers []*model.Header  // that are written
 
 	body strings.Builder
 }
@@ -136,23 +139,35 @@ func Write(ctx context.Context, doc *model.Document, cfg Config) (string, error)
 		styles: map[*wml.Style]*style{}, looks: map[lookKey]look{}, wanted: map[string]bool{},
 		ids: map[string]string{}, paraIDs: map[*model.Paragraph]string{}, inlineIDs: map[*model.Inline]string{},
 		tableLooks: map[*model.Table]*tableLook{}, tableClasses: map[string]*tableClass{}, names: namer{}}
-	w.eastAsian = hasEastAsian(doc)
 	w.sections(doc)
-	w.plan(doc)
-	w.survey(doc)
-	w.nameBookmarks(doc)
+	// The headers and footers are written like the body.
+	all := &model.Document{Blocks: doc.Blocks}
+	for _, h := range w.headers {
+		all.Blocks = slices.Concat(all.Blocks, []model.Block{{}}, h.Blocks)
+	}
+	w.eastAsian = hasEastAsian(all)
+	w.plan(all)
+	w.survey(all)
+	w.nameBookmarks(all)
 	w.nameStyles()
 	w.namePages()
-	w.styleLists(doc)
-	w.findRule(doc)
+	w.styleLists(all)
+	w.findRule(all)
 	w.cells = cellRule(w.Styles.Table("").Table)
-	w.styleTables(doc.Blocks)
+	w.styleTables(all.Blocks)
 	w.decideClasses()
+
+	if err := w.writeHeaders(ctx, w.shows, [2]bool{true, true}, true); err != nil {
+		return "", err
+	}
 
 	for _, p := range w.flows {
 		if p.page != nil {
 			w.body.WriteString("<section" + attribute("class", p.page.name) + ">\n")
 			w.pad, w.top = "  ", "  "
+			if err := w.writeHeaders(ctx, p.shows, w.own(p.shows), false); err != nil {
+				return "", err
+			}
 		}
 		if err := w.blocks(ctx, p.blocks, false); err != nil {
 			return "", err

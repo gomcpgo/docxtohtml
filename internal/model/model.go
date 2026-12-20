@@ -21,6 +21,20 @@ type Document struct {
 type Section struct {
 	wml.Section
 	End int
+	// Header and Footer are what the section shows at the top and the
+	// bottom of its pages.
+	Header, Footer Headers
+}
+
+// Headers is the headers or footers of the pages of a section: of most
+// pages, of its first page and of even pages, in the order of wml.PageKinds.
+// A first or even one that is nil is that of most pages, and a nil one of
+// most pages is none.
+type Headers [3]*Header
+
+// Header is a header or footer.
+type Header struct {
+	Blocks []Block
 }
 
 // Block is a paragraph, a table, or a page break between two.
@@ -140,6 +154,9 @@ type Inline struct {
 	Link           Link
 	// Marks is the bookmarks that start here.
 	Marks []string
+	// Field is "page" or "pages" in the page number or the page count that
+	// Word last showed, or "".
+	Field string
 }
 
 // Link is where text links to: an address, or else a bookmark of the

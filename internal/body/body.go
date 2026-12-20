@@ -80,6 +80,7 @@ type field struct {
 	inResult bool
 	gone     bool // its start is deleted text, and its result goes with it
 	link     model.Link
+	kind     string // "page" or "pages" for a page number or count
 }
 
 type reader struct {
@@ -618,6 +619,11 @@ func (r *reader) add(p *para, in piece) {
 		}
 	}
 	in.Link = r.link(p)
+	for _, f := range r.fields {
+		if f.kind != "" {
+			in.Field = f.kind
+		}
+	}
 	if in.brk == noBreak && len(r.marks) > 0 {
 		in.Marks, r.marks = r.marks, nil
 	}
@@ -765,6 +771,9 @@ func (r *reader) separate() {
 	f := r.fields[n-1]
 	f.inResult = true
 	args := fieldArgs(f.instr.String())
+	if len(args) > 0 {
+		f.kind = map[string]string{"PAGE": "page", "NUMPAGES": "pages"}[strings.ToUpper(args[0])]
+	}
 	if len(args) == 0 || !strings.EqualFold(args[0], "HYPERLINK") {
 		return
 	}

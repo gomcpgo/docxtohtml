@@ -56,7 +56,9 @@ func TestBody(t *testing.T) {
 		{"changes are accepted", Para(R("a"), del("b"), ins(R("c"))), "<p>ac</p>\n"},
 		{"a deleted mark joins paragraphs", PPr(`<w:rPr><w:del w:id="1" w:author="A"/></w:rPr>`, R("a")) + P("b"), "<p>ab</p>\n"},
 		{"hidden text is left out", Para(R("a"), RPr(`<w:vanish/>`, "b"), R("c")), "<p>ac</p>\n"},
-		{"a field shows its result", Para(docxtest.Field("PAGE", R("7"))), "<p>7</p>\n"},
+		{"a field shows its result", Para(docxtest.Field("DATE", R("7 May"))), "<p>7 May</p>\n"},
+		{"a page number", Para(R("Page "), docxtest.Field("PAGE", R("7")), R(" of "), `<w:fldSimple w:instr=" NUMPAGES ">`+R("9")+`</w:fldSimple>`),
+			"<p>Page <span data-field=\"page\">7</span> of <span data-field=\"pages\">9</span></p>\n"},
 		{"a page break ends a paragraph", Para(R("a"), page, R("b")), "<p>a</p>\n<div class=\"page-break\"></div>\n<p>b</p>\n"},
 
 		{"a symbol is its character", Para(`<w:r><w:sym w:font="Wingdings" w:char="F0FC"/></w:r>`), "<p>\u2713</p>\n"},
@@ -216,6 +218,7 @@ func FuzzConvert(f *testing.F) {
 	for _, fx := range docxtest.Fixtures()[:4] {
 		f.Add(fx.Doc().Bytes())
 	}
+	f.Add(pagesDoc().Bytes())
 	f.Fuzz(try)
 }
 
@@ -223,6 +226,7 @@ func FuzzConvert(f *testing.F) {
 // change to the zip file would seldom reach.
 func FuzzParts(f *testing.F) {
 	f.Add(P("x"), defaults, legal)
+	f.Add(ends(sectPr(16838, 11906, a4+`<w:titlePg/><w:cols w:num="2"/>`), "a")+ends(sectPr(11906, 16838, continuous), "b")+P("c"), defaults, legal)
 	for _, tt := range golden {
 		d := tt.doc()
 		main, styles, numbering := "", "", ""

@@ -33,6 +33,8 @@ type Settings struct {
 	// Mode is the version of Word whose layout the document asks for, 15
 	// for Word 2013 and later, or 0 when it does not say.
 	Mode int
+	// EvenOdd reports that even pages have headers of their own.
+	EvenOdd bool
 }
 
 // ReadSettings reads the settings part.
@@ -49,6 +51,8 @@ func ReadSettings(x *xmlstream.Reader) (Settings, error) {
 			}
 		case "themeFontLang":
 			s.EastAsia, s.Complex = Attr(el, "eastAsia"), Attr(el, "bidi")
+		case "evenAndOddHeaders":
+			s.EvenOdd = onOff(el, "val", On) == On
 		case "documentProtection":
 			s.Protected = onOff(el, "enforcement", Off) == On
 		case "compat":
