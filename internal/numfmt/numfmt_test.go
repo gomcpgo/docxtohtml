@@ -14,6 +14,8 @@ func TestFormat(t *testing.T) {
 		{0, "upperRoman", "0"}, {40000, "upperRoman", "40000"},
 		{1, "upperLetter", "A"}, {26, "lowerLetter", "z"}, {27, "lowerLetter", "aa"}, {28, "upperLetter", "BB"}, {53, "upperLetter", "AAA"},
 		{0, "lowerLetter", "0"}, {26*32 + 1, "lowerLetter", "833"},
+		{0, "lowerGreek", "0"}, {6, "lowerGreek", "στ"}, {19, "lowerGreek", "ιθ"},
+		{296, "lowerGreek", "σϟστ"}, {999, "lowerGreek", "ϡϟθ"}, {1001, "lowerGreek", ",Αα"}, {10000, "lowerGreek", "α"},
 		{1, "ordinal", "1st"}, {2, "ordinal", "2nd"}, {3, "ordinal", "3rd"}, {4, "ordinal", "4th"},
 		{11, "ordinal", "11th"}, {12, "ordinal", "12th"}, {13, "ordinal", "13th"}, {21, "ordinal", "21st"}, {112, "ordinal", "112th"},
 		{1, "cardinalText", "One"}, {21, "cardinalText", "Twenty-one"}, {100, "cardinalText", "One hundred"},

@@ -155,6 +155,16 @@ func formatNumber(n int, kind string) string {
 		return strconv.Itoa(n)
 	case "decimal-leading-zero":
 		return fmt.Sprintf("%02d", n)
+	case "lower-greek":
+		if n < 1 {
+			return strconv.Itoa(n)
+		}
+		letters := []rune("αβγδεζηθικλμνξοπρστυφχψω")
+		s := ""
+		for ; n > 0; n = (n - 1) / len(letters) {
+			s = string(letters[(n-1)%len(letters)]) + s
+		}
+		return s
 	case "lower-alpha", "upper-alpha":
 		s := ""
 		for ; n > 0; n = (n - 1) / 26 {
@@ -409,6 +419,24 @@ func continueLists(body *node) {
 	walk(body, 0, false)
 }
 
+func TestNumberFormatChoices(t *testing.T) {
+	for _, tt := range []struct{ requires, format, want string }{
+		{"word", "a", "c."}, {"word", "A", "C."}, {"word", "i", "iii."}, {"word", "I", "III."},
+		{"word", "1", "3."}, {"word w15", "a", "03."}, {"unbound", "I", "03."}, {"word", "unknown", "03."},
+	} {
+		level := `<w:lvl w:ilvl="0"><w:start w:val="3"/><mc:AlternateContent>` +
+			`<mc:Choice xmlns:word="http://schemas.microsoft.com/office/word/2010/wordml" Requires="` + tt.requires + `">` +
+			`<w:numFmt w:val="custom" w:format="` + tt.format + `"/></mc:Choice>` +
+			`<mc:Fallback><w:numFmt w:val="decimalZero"/></mc:Fallback></mc:AlternateContent><w:lvlText w:val="%1."/></w:lvl>`
+		doc := docxtest.New().Numbering(docxtest.AbstractNum(0, level) + docxtest.Num(1, 0, "")).
+			Body(docxtest.PNum(1, 0, "Item"))
+		got, err := shown(convert(t, doc.Bytes()).HTML)
+		if err != nil || !slices.Equal(got, []string{tt.want + " Item"}) {
+			t.Errorf("Requires=%q, format=%q: got %q, %v; want %q", tt.requires, tt.format, got, err, tt.want+" Item")
+		}
+	}
+}
+
 // TestNumbers compares what a browser shows with what Word does, for the
 // documents about numbering. Their text has the numbers of Word.
 func TestNumbers(t *testing.T) {
@@ -418,6 +446,9 @@ func TestNumbers(t *testing.T) {
 		}
 		t.Run(f.Name, func(t *testing.T) {
 			doc := convert(t, f.Doc().Bytes())
+			if f.Name == "list-custom" && !strings.Contains(doc.HTML, "lower-greek") {
+				t.Error("the Greek list has no lower-greek counter")
+			}
 			got, err := shown(doc.HTML)
 			if err != nil {
 				t.Fatal(err)

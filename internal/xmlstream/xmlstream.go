@@ -73,6 +73,7 @@ type Reader struct {
 	scope []binding
 	// alternates holds the open mc:AlternateContent elements.
 	alternates []alternate
+	choice     choiceReader
 	// hidden holds the depths of the open elements that were not passed on
 	// to the caller: mc:AlternateContent and the branch taken from it.
 	hidden []int
@@ -86,6 +87,23 @@ type binding struct {
 type alternate struct {
 	depth int
 	taken bool
+}
+
+type choiceReader struct {
+	depth int
+	ns    string
+	read  func() (bool, error)
+}
+
+// TryChoice lets a caller that understands only some values in a namespace
+// read a choice before deciding whether to take it. It applies to alternate
+// content directly inside the current element. read must consume the choice
+// through its end tag and return false to leave the fallback available.
+// The returned function restores the previous reader.
+func (r *Reader) TryChoice(ns string, read func() (bool, error)) func() {
+	prev := r.choice
+	r.choice = choiceReader{r.depth + 1, ns, read}
+	return func() { r.choice = prev }
 }
 
 // New returns a Reader over r.
@@ -257,7 +275,16 @@ func (r *Reader) compatibility(t xml.StartElement) error {
 		take := true
 		if n := len(r.alternates); n > 0 && r.alternates[n-1].depth == r.depth-1 {
 			alt := &r.alternates[n-1]
-			take = !alt.taken && (t.Name.Local == "Fallback" || r.understands(t))
+			if !alt.taken && t.Name.Local == "Choice" && r.choice.depth == alt.depth &&
+				r.understands(t, func(ns string) bool { return ns == r.choice.ns }) {
+				accepted, err := r.choice.read()
+				if err == nil {
+					// The callback may have read another alternate, growing the slice.
+					r.alternates[n-1].taken = accepted
+				}
+				return err
+			}
+			take = !alt.taken && (t.Name.Local == "Fallback" || r.understands(t, r.opt.Understood))
 			alt.taken = alt.taken || take
 		}
 		if take {
@@ -271,8 +298,8 @@ func (r *Reader) compatibility(t xml.StartElement) error {
 // understands reports whether every namespace named by the Requires
 // attribute of an mc:Choice is understood. Requires lists prefixes, which
 // stand for the namespaces bound to them where the element is.
-func (r *Reader) understands(t xml.StartElement) bool {
-	if r.opt.Understood == nil {
+func (r *Reader) understands(t xml.StartElement, understood func(string) bool) bool {
+	if understood == nil {
 		return false
 	}
 	requires := ""
@@ -293,7 +320,7 @@ func (r *Reader) understands(t xml.StartElement) bool {
 				break
 			}
 		}
-		if uri == "" || !r.opt.Understood(r.mapNS(uri)) {
+		if uri == "" || !understood(r.mapNS(uri)) {
 			return false
 		}
 	}

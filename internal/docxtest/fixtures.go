@@ -281,6 +281,27 @@ func Fixtures() []Fixture {
 			Must: []string{"b) Four", "ii] Five", "c) Seven", "i] Eight"},
 		},
 		{
+			Name:  "list-custom",
+			About: "a Word 2010 number format and its fallback, including the sixth Greek number",
+			Doc: func() *Doc {
+				level := func(format, fallback string) string {
+					return `<w:lvl w:ilvl="0"><w:start w:val="1"/><mc:AlternateContent>` +
+						`<mc:Choice Requires="w14"><w:numFmt w:val="custom" w:format="` + format + `"/></mc:Choice>` +
+						`<mc:Fallback><w:numFmt w:val="` + fallback + `"/></mc:Fallback>` +
+						`</mc:AlternateContent><w:lvlText w:val="%1."/></w:lvl>`
+				}
+				return New().Numbering(AbstractNum(0, level("α, β, γ, ...", "decimal"))+
+					AbstractNum(1, level("01, 02, 03, ...", "decimal"))+
+					AbstractNum(2, level("unknown", "upperRoman"))+
+					Num(1, 0, "")+Num(2, 1, "")+Num(3, 2, "")).
+					Body(PNum(1, 0, "One"), PNum(1, 0, "Two"), PNum(1, 0, "Three"),
+						PNum(1, 0, "Four"), PNum(1, 0, "Five"), PNum(1, 0, "Six"),
+						PNum(2, 0, "Padded"), PNum(3, 0, "Fallback"))
+			},
+			Text: lines("α. One", "β. Two", "γ. Three", "δ. Four", "ε. Five", "στ. Six", "01. Padded", "I. Fallback"),
+			Must: []string{"α. One", "στ. Six", "01. Padded", "I. Fallback"},
+		},
+		{
 			Name:  "list-single-level",
 			About: "a definition of one level, whose paragraphs name deeper levels: Word puts them all on the first",
 			Doc: func() *Doc {
