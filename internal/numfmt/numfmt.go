@@ -56,6 +56,8 @@ func Format(n int, format, custom string) (string, bool) {
 		return letters(n, 'A', dec), true
 	case "lowerLetter":
 		return letters(n, 'a', dec), true
+	case "lowerGreek":
+		return greek(n, dec), true
 	case "ordinal":
 		return dec + ordinalSuffix(n), true
 	case "cardinalText":
@@ -142,6 +144,23 @@ func Format(n int, format, custom string) (string, bool) {
 		}
 	}
 	return dec, false
+}
+
+// Word's Greek numbers are additive. They diverge from CSS lower-greek
+// at six, written στ by Word ([MS-DOCX] 2.4).
+func greek(n int, dec string) string {
+	if n < 1 {
+		return dec
+	}
+	n = (n-1)%9999 + 1
+	ones := [...]string{"", "α", "β", "γ", "δ", "ε", "στ", "ζ", "η", "θ"}
+	tens := [...]string{"", "ι", "κ", "λ", "μ", "ν", "ξ", "ο", "π", "ϟ"}
+	hundreds := [...]string{"", "ρ", "σ", "τ", "υ", "φ", "χ", "ψ", "ω", "ϡ"}
+	s := ""
+	if n >= 1000 {
+		s = "," + strings.ToUpper(ones[n/1000])
+	}
+	return s + hundreds[n/100%10] + tens[n/10%10] + ones[n%10]
 }
 
 var chicagoIndex = [...]int{0, 1, 4, 7, 9} // byte offsets of the four symbols in "*†‡§"

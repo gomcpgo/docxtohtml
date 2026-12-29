@@ -26,8 +26,8 @@ type Level struct {
 	// Start is the number the level counts from. The standard makes it 0
 	// when the definition leaves it out.
 	Start int
-	// Format is the w:numFmt value: "decimal", "lowerLetter", "bullet" and
-	// so on. Custom is the w:format of a "custom" format, such as
+	// Format is the w:numFmt value, with a recognised custom counter
+	// resolved to its name. Custom holds other w:format values, such as
 	// "001, 002, 003, ...".
 	Format, Custom string
 	// Text is the pattern of the label: %1 to %9 stand for the numbers of
@@ -229,16 +229,43 @@ func readNum(x *xmlstream.Reader, num *Num) error {
 	})
 }
 
+// customCounters maps the custom formats of [MS-DOCX] 2.4 that have CSS
+// counters to their Word names. We call the Greek one lowerGreek.
+var customCounters = map[string]string{
+	"α, β, γ, ...": "lowerGreek", "01, 02, 03, ...": "decimalZero", "1": "decimal",
+	"a": "lowerLetter", "A": "upperLetter", "i": "lowerRoman", "I": "upperRoman",
+}
+
 func readLevel(x *xmlstream.Reader, l *Level) error {
 	l.Defined, l.NoText, l.Format = true, true, "decimal"
+	// Only use the Word 2010 branch when we recognise its number format.
+	// Other choices, including unknown custom alphabets, keep the fallback.
+	const w14 = "http://schemas.microsoft.com/office/word/2010/wordml"
+	defer x.TryChoice(w14, func() (bool, error) {
+		var format string
+		err := Children(x, func(el xml.StartElement) error {
+			if el.Name.Local == "numFmt" && Val(el) == "custom" {
+				format = customCounters[Attr(el, "format")]
+			}
+			return x.Skip()
+		})
+		if err != nil || format == "" {
+			return false, err
+		}
+		l.Format, l.Custom = format, ""
+		return true, nil
+	})()
 	return Children(x, func(el xml.StartElement) error {
 		switch el.Name.Local {
 		case "start":
 			l.Start, _ = number(Val(el))
 		case "numFmt":
-			l.Format = Val(el)
+			l.Format, l.Custom = Val(el), ""
 			if l.Format == "custom" {
 				l.Custom = Attr(el, "format")
+				if f := customCounters[l.Custom]; f != "" {
+					l.Format, l.Custom = f, ""
+				}
 			}
 		case "lvlText":
 			l.Text, l.NoText = Val(el), false

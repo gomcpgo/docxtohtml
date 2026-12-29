@@ -77,7 +77,7 @@ type listTag struct{ tag, attrs, item string }
 // cssKinds is the kinds of number that CSS has too.
 var cssKinds = map[string]string{
 	"decimal": "decimal", "decimalZero": "decimal-leading-zero", "lowerLetter": "lower-alpha", "upperLetter": "upper-alpha",
-	"lowerRoman": "lower-roman", "upperRoman": "upper-roman", "none": "none",
+	"lowerRoman": "lower-roman", "upperRoman": "upper-roman", "lowerGreek": "lower-greek", "none": "none",
 }
 
 // cssNumber writes a number as a browser does.
@@ -85,14 +85,18 @@ func cssNumber(n int, kind string) string {
 	switch kind {
 	case "none":
 		return ""
-	case "lower-alpha", "upper-alpha":
+	case "lower-alpha", "upper-alpha", "lower-greek":
 		if n < 1 {
 			break
 		}
-		// After z comes aa and then ab. In Word it is bb.
+		// CSS counts alphabetically. After z comes aa and then ab.
+		letters := []rune("abcdefghijklmnopqrstuvwxyz")
+		if kind == "lower-greek" {
+			letters = []rune("αβγδεζηθικλμνξοπρστυφχψω")
+		}
 		s := ""
-		for ; n > 0; n = (n - 1) / 26 {
-			s = string(rune('a'+(n-1)%26)) + s
+		for ; n > 0; n = (n - 1) / len(letters) {
+			s = string(letters[(n-1)%len(letters)]) + s
 		}
 		if kind == "upper-alpha" {
 			s = strings.ToUpper(s)
